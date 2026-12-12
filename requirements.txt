@@ -1,0 +1,2 @@
+# Pinned Python dependencies for the pipeline (exact versions only: package==X.Y.Z).
+# Add packages here per module as they are needed, then rebuild the image.
