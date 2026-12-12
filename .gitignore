@@ -1,0 +1,17 @@
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Data & experiment outputs (mounted as Docker volumes, not versioned in git)
+data/
+outputs/
+
+# Secrets
+.env
