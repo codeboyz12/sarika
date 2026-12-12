@@ -4,36 +4,56 @@
 Research pipeline สำหรับสร้างและประเมิน **AI sales agent ที่ grounded และไม่กดดันผู้ซื้อ** บนข้อมูล Amazon Reviews 2023
 (Electronics, Clothing, Home & Kitchen) — ตั้งแต่เตรียมข้อมูล → สร้างบทสนทนาสังเคราะห์ → ตรวจคุณภาพ → ฝึก agent → ประเมินตาม RQ1–RQ4
 
-## โครงสร้าง
+## เอกสารอ้างอิง
+| ไฟล์ | บทบาท |
+|---|---|
+| `architecture.md` | **อ่านก่อนเสมอ** — DAG, data layout, LLM cache, M5 batch, source layout, run config, interfaces |
+| `requirement/Mx/requirement.md` | spec ของแต่ละโมดูล (source of truth, ห้ามแก้) |
+
+## โครงสร้าง Workspace
 ```
 workspace/
-├── CLAUDE.md
-├── requirement/M1..M9/requirement.md   # spec ของแต่ละโมดูล (source of truth, ห้ามแก้)
-└── src/                                # โค้ดที่ implement — ทำทีละ requirement
+├── CLAUDE.md                           # ไฟล์นี้ — กฎและ workflow
+├── architecture.md                     # system design — อ่านก่อนเขียนโค้ด
+├── requirement/M1..M9/requirement.md   # spec แต่ละโมดูล
+├── src/                                # โค้ดทั้งหมด — เขียนที่นี่เท่านั้น
+├── Dockerfile
+└── requirements.txt
 ```
 
+**โค้ดทุกบรรทัดต้องอยู่ใน `src/` เท่านั้น** — ห้ามสร้างไฟล์ `.py` นอก `src/`
+
 ## โมดูลและการไหลของข้อมูล
+รายละเอียด DAG, execution waves, และ data layout อยู่ใน **`architecture.md`**
+
+ตารางสรุป input/output ต่อโมดูล:
+
 | โมดูล | หน้าที่ | Input หลัก | Output หลัก |
 |---|---|---|---|
 | M1 | Data Ingestion & Filter | Amazon Reviews 2023 | `users_{train,val,test}.json`, `items_in_scope.json`, `split_metadata.json` |
 | M2 | Fact Sheet Builder | M1 + Amazon metadata, Icecat, ABO | `fact_sheets/{asin}.json`, `fact_sheet_index.json`, `completeness_report.json` |
 | M3 | Persona Builder | M1, M2 | `personas/{user_id}.json`, `personas_b1/{user_id}.json` |
 | M4 | Scenario Planner | M2, M3 | `scenarios/{scenario_id}.json`, `should_not_sell_scenarios.json`, `scenario_index.json` |
-| M5 | Dialogue Generator | M2, M4 | `dialogues/{scenario_id}.json` |
-| M6 | Quality Checker | M2, M4, M5 | `verified_dialogues/`, `rejected_dialogues/`, `quality_report.json` |
+| M5 | Dialogue Generator (batch) | M2, M4 | `dialogues/{scenario_id}.json`, `checkpoint.json`, `batch_summary.json` |
+| M6 | Quality Checker | M2, M3, M5 | `verified_dialogues/`, `rejected_dialogues/`, `quality_report.json` |
 | M7 | Buyer Simulator | M1 (test split), M3 process | `simulator_config.json`, `validation_report.json`, `test_personas/` |
 | M8 | Agent Training (SFT + DPO/PPO) | M6 KEEP, M7 | `agent_composite/`, `agent_conversion_only/`, `training_logs/` |
 | M9 | Evaluation Harness | M4, M7, M8 | `results_table.json`, `ablation_results.json`, `human_eval_results.json`, `released_*` |
 
-ลำดับ dependency: M1 → M2 → M3 → M4 → M5 → M6 → (M7) → M8 → M9
+Execution waves (M2 ‖ M3 รัน parallel): ดู `architecture.md` ส่วนที่ 2
 
 ## Workflow การทำงาน
+- **อ่าน `architecture.md` ก่อนเสมอ** ก่อนเขียนโค้ดใด ๆ — source layout, interfaces, caching, และ run config อยู่ที่นั่น
 - **Implement ทีละ requirement (M1, M2, ...)** ตามที่ผู้ใช้สั่ง — อย่าทำโมดูลถัดไปล่วงหน้า
-- ก่อนเริ่มโมดูลใด ให้อ่าน `requirement/Mx/requirement.md` ทั้งไฟล์ และ output ของโมดูลก่อนหน้าที่เป็น dependency
-- โค้ดของแต่ละโมดูลอยู่ใน `src/mX_<name>/` (เช่น `src/m1_ingestion/`) โค้ดที่ใช้ร่วมกัน (I/O, config, seed, LLM client) อยู่ใน `src/common/`
+- ก่อนเริ่มโมดูลใด ให้อ่าน `requirement/Mx/requirement.md` ทั้งไฟล์ และ output schema ของโมดูลก่อนหน้าที่เป็น dependency
+- **โค้ดทุกอย่างอยู่ใน `src/`** — layout ของ `src/` กำหนดไว้ใน `architecture.md` ส่วนที่ 6
+  - แต่ละโมดูล: `src/mX_<name>/` (เช่น `src/m1_ingestion/`)
+  - โค้ดร่วม: `src/common/` (llm_cache, llm_client, io_utils, config, seed)
+  - orchestrator: `src/orchestrator/`
+- **ทุก LLM call ต้องผ่าน `CachedLLMClient`** จาก `src/common/llm_cache.py` — ห้าม import Anthropic SDK โดยตรงใน module
 - ชื่อไฟล์ output และ schema ต้องตรงกับที่ระบุใน requirement เป๊ะ ๆ เพราะโมดูลถัดไปอ่านต่อ
-- ทุกโมดูลต้องมีวิธีตรวจ "เกณฑ์ความสมบูรณ์" (checklist ท้าย requirement) — เขียนเป็น validation script/test และรายงานผลจริง
-- ถ้า requirement กำกวมหรือขัดกันเอง ให้ถามผู้ใช้ก่อน อย่าเดาเงียบ ๆ
+- ทุกโมดูลต้องมี `validate.py` ที่ตรวจ "เกณฑ์ความสมบูรณ์" (checklist ท้าย requirement) และรายงานผลจริง
+- ถ้า requirement กำกวมหรือขัดกัน หรือ architecture ไม่ได้ระบุรายละเอียดที่ต้องการ ให้ถามผู้ใช้ก่อน อย่าเดาเงียบ ๆ
 
 ## กฎสำคัญที่ใช้ข้ามโมดูล (ห้ามละเมิด)
 - **Data leakage**: แบ่ง train/val/test ตาม *ผู้ใช้* — ผู้ใช้ test split ห้ามปรากฏใน M3/M4/M5/M6/M8 (ใช้ได้เฉพาะ M7 และ M9)
@@ -71,7 +91,8 @@ workspace/
 
 ## Conventions
 - ภาษา: Python 3 (เวอร์ชันกำหนดโดย base image ใน `Dockerfile`) — ใช้ type hints, แยก logic ออกจาก I/O เพื่อให้ test ได้
-- ข้อมูลดิบ/output ขนาดใหญ่ไม่เก็บใน `src/` — ใช้ path จาก config
+- **ข้อมูลดิบและ output ไม่เก็บใน `src/`** — path มาจาก `run_config.json` เสมอ (ดู `architecture.md` ส่วนที่ 7)
+- parameter ทั้งหมด (batch_size, model, k_core ฯลฯ) อยู่ใน `run_config.json` — ห้าม hardcode ใน source
 - เอกสาร/คอมเมนต์ภาษาไทยหรืออังกฤษก็ได้ แต่ชื่อ field/ไฟล์ใช้ตาม requirement
 
 ## Keep it understandable (for the human who owns this PR)
