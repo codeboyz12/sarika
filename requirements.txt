@@ -1,2 +1,13 @@
 # Pinned Python dependencies for the pipeline (exact versions only: package==X.Y.Z).
 # Add packages here per module as they are needed, then rebuild the image.
+
+# M1: k-core filtering on tens of millions of edges
+numpy==2.4.6
+
+# Testing
+pytest==9.2.0
+# pytest's transitive dependencies (pinned for reproducibility)
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+Pygments==2.21.0
