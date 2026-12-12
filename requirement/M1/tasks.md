@@ -13,10 +13,10 @@ docker run --rm -v "$PWD/src:/app/src" sarika python -m pytest src/tests -q
 
 ---
 
-## T00 — Dependencies `[ ]`
+## T00 — Dependencies `[~]`
 - **Branch**: `m1/deps`
 - **Files**: `requirements.txt`
-- **Scope**: เพิ่ม `numpy==<pinned>` และ `pytest==<pinned>` (อนุมัติแล้ว D4)
+- **Scope**: เพิ่ม `numpy==2.4.6` และ `pytest==9.2.0` (+ transitive deps ของ pytest) (อนุมัติแล้ว D4)
 - **Test**: `docker build` ผ่าน; `docker run --rm sarika python -c "import numpy, pytest; print(numpy.__version__, pytest.__version__)"` แสดงเวอร์ชันตรงกับที่ pin
 
 ## T01 — Package scaffold `[ ]`
