@@ -20,6 +20,8 @@ REQUIRED_FILES = (
     "items_in_scope.json", "split_metadata.json",
 )
 MIN_VERIFIED_RATIO = 0.95  # must be strictly greater
+# Not exactly 1.0: an item listed in two categories is kept once, so a user can lose a category
+MIN_CROSS_CATEGORY_KEPT = 0.99
 
 
 @dataclass
@@ -102,6 +104,17 @@ def validate_outputs(output_dir: Path, min_train_users: int = 1000) -> Validatio
                  and isinstance(phase0.get("cross_category_linked"), bool))
     report.add("phase0_recorded", phase0_ok, {"overlap_rate": rate,
                "cross_category_linked": phase0.get("cross_category_linked")})
+
+    # Extra (design.md §3.3): when linked, selected users keep their history from every category
+    if phase0.get("cross_category_linked") is True:
+        expected = phase0.get("selected_multi_category_users")
+        actual = sum(
+            len({p["category"] for p in r["purchases"]}) >= 2 for s in SPLITS for r in users[s]
+        )
+        recorded = isinstance(expected, int) and not isinstance(expected, bool)
+        report.add("cross_category_history_kept",
+                   recorded and actual >= expected * MIN_CROSS_CATEGORY_KEPT,
+                   {"expected_users": expected, "actual_users": actual})
 
     # Extra (design.md §5): every purchased item is in items_in_scope
     item_key = items_doc.get("item_key", "parent_asin")

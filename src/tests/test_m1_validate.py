@@ -157,3 +157,32 @@ def test_cli_exit_code_and_json_output(tmp_path, capsys):
 
     assert main([str(out), "--min-train-users", "1000"]) == 1
     assert json.loads(capsys.readouterr().out)["passed"] is False
+
+
+def _link(out, expected):
+    """Mark the output as linked, with `expected` multi-category users recorded by run.py."""
+    _edit(out / "split_metadata.json", lambda d: d["phase0"].update(
+        cross_category_linked=True, selected_multi_category_users=expected))
+
+
+def test_linked_output_with_full_history_passes(tmp_path):
+    out = _make_valid(tmp_path)
+    _link(out, expected=1)
+    extra = _purchase("Clothing-T00-extra", "Clothing")  # T00 is an Electronics user
+    _edit(out / "users_train.json", lambda d: d[0]["purchases"].append(extra))
+    _edit(out / "items_in_scope.json", lambda d: d["items"].append(
+        {"asin": extra["parent_asin"], "category": "Clothing"}))
+
+    report = validate_outputs(out, min_train_users=MIN)
+    assert report.passed, report.failed()
+    assert _check(report, "cross_category_history_kept")["detail"] == {
+        "expected_users": 1, "actual_users": 1}
+
+
+@pytest.mark.parametrize("expected", [1, None])  # history lost (the m1-v1 bug) / not recorded
+def test_linked_output_without_cross_category_history_fails(tmp_path, expected):
+    out = _make_valid(tmp_path)
+    _link(out, expected)
+
+    report = validate_outputs(out, min_train_users=MIN)
+    assert report.failed() == ["cross_category_history_kept"]
