@@ -23,7 +23,7 @@ M1 **ไม่เรียก LLM** จึงไม่ใช้ LLM Cache Layer
 ### Config ของ M1
 ```json
 "M1": {
-  "version": 1,
+  "version": 2,
   "k_core": 5,
   "split_ratio": [0.70, 0.15, 0.15],
   "item_key": "parent_asin",
@@ -38,6 +38,8 @@ M1 **ไม่เรียก LLM** จึงไม่ใช้ LLM Cache Layer
 ```
 `seed` และ `data_paths` อ่านจาก root ของ `run_config.json` ตาม architecture §7
 
+ค่าเพิ่มเติมที่ไม่บังคับ: `min_train_users` (default 1000) = จำนวน train user ขั้นต่ำต่อหมวดที่ validator ใช้ (test ตั้งค่าต่ำเพื่อใช้ข้อมูลเล็ก)
+
 ## 3. Processing Flow
 
 ```
@@ -51,13 +53,13 @@ M1 **ไม่เรียก LLM** จึงไม่ใช้ LLM Cache Layer
   Sample  (ถ้า max_users_per_category ไม่เป็น null) สุ่ม user ต่อหมวดด้วย seed
   Split   แบ่ง user ทั้งหมด (union ทุกหมวด) เป็น train/val/test 70/15/15
 ต่อหมวด:
-  Pass 2  stream ไฟล์อีกรอบ → เก็บ record ของ user ที่ถูกเลือกเท่านั้น
+  Pass 2  stream ไฟล์อีกรอบ → เก็บ record ของ user ที่ถูกเลือก (ขอบเขตหมวดดู §3.3)
 เขียน output → validate → เขียน m1.done
 ```
 
 ### 3.1 Normalize + Filter (requirement ข้อ 1–2)
 - record ผ่านเมื่อ `verified_purchase is True` และ `rating` ไม่เป็น null และ `text` ไม่ว่างหลัง strip
-- นับสถิติ: `total`, `dropped_unverified`, `dropped_empty`, `kept` → เก็บใน metadata
+- นับสถิติ: `total`, `dropped_unverified`, `dropped_empty`, `kept`, `dropped_unidentifiable` (ไม่มี user_id หรือ asin; ไม่นับใน `total`) → เก็บใน metadata
 - `review_id = sha1(f"{user_id}|{asin}|{timestamp}")[:16]` — คงที่ข้ามรัน ให้ M3 ใช้อ้างอิง evidence
 - user รีวิวสินค้าเดียวกันซ้ำ → นับเป็น 1 edge ใน k-core และใน Pass 2 เก็บรายการที่ timestamp เก่าสุด
 
@@ -72,12 +74,14 @@ M1 **ไม่เรียก LLM** จึงไม่ใช้ LLM Cache Layer
 - `overlap_rate` = สัดส่วน user (union ทุกหมวด หลัง k-core) ที่ปรากฏ ≥ 2 หมวด
 - บันทึกเพิ่ม: จำนวน user ต่อหมวด, จำนวนที่ซ้อนกันรายคู่หมวด, Jaccard รายคู่
 - `cross_category_linked = overlap_rate >= overlap_link_threshold`
-  - **linked**: 1 record ต่อ user, `purchases` รวมทุกหมวด
+  - **linked**: 1 record ต่อ user, `purchases` รวมทุกหมวดที่ user ผ่าน k-core **แม้ถูกสุ่มมาจากหมวดอื่น** (v1 เก็บเฉพาะหมวดที่สุ่มได้ ซึ่งเป็นบั๊ก แก้ใน v2)
+    - บันทึก `phase0.selected_multi_category_users` = จำนวน user ที่ถูกเลือกและอยู่ ≥ 2 หมวด นับก่อน Pass 2 ให้ validator เทียบกับไฟล์จริง
   - **not linked**: 1 record ต่อ (user, หมวด) — user คนเดียวกันอาจมีหลาย record แต่ **อยู่ split เดียวกันเสมอ**
 
 ### 3.4 Sampling + Split (requirement ข้อ 5)
 - Sampling (ถ้าเปิด): ต่อหมวด เรียง user_id → `rng.sample(..., n)` ด้วย rng ที่ derive จาก seed + ชื่อหมวด
   - หมายเหตุ: หลัง sampling, item ไม่การันตี degree ≥ k อีกต่อไป (k-core การันตีบนกราฟเต็ม) → บันทึกไว้ใน metadata
+  - `max_users_per_category` จำกัดจำนวนที่สุ่มจากแต่ละหมวด ไม่ได้จำกัดประวัติที่ดึงเพิ่ม ⇒ เมื่อ linked จำนวน user ต่อหมวดใน output เกินค่านี้ได้
 - Split: user_id ทั้งหมด (union) → เรียง → shuffle ด้วย `rng(seed, "m1.split")` → ตัด 70/15/15
   - แบ่งที่ระดับ **user_id ทั่วทั้งชุด** ⇒ user เดียวกันไม่มีทางอยู่ 2 split แม้อยู่หลายหมวด
 - การสุ่มทุกจุดใช้ `src/common/seed.py` (`make_rng(seed, namespace)`) ไม่ใช้ global `random`
@@ -111,9 +115,9 @@ users_val/test เก็บ `purchases` ด้วย เพราะ M7 ต้�
   "seed": 42, "split_date": "2026-12-12T10:00:00Z", "k_core": 5,
   "split_ratio": [0.7, 0.15, 0.15], "item_key": "parent_asin",
   "max_users_per_category": 5000, "git_commit": "abc1234", "config": {...},
-  "filter_stats": {"Electronics": {"total": 0, "dropped_unverified": 0, "dropped_empty": 0, "kept": 0}},
-  "kcore_stats": {"Electronics": {"iterations": 0, "users_before": 0, "users_after": 0, "items_before": 0, "items_after": 0}},
-  "phase0": {"overlap_rate": 0.0, "cross_category_linked": false, "pairwise": {...}},
+  "filter_stats": {"Electronics": {"total": 0, "dropped_unverified": 0, "dropped_empty": 0, "kept": 0, "dropped_unidentifiable": 0}},
+  "kcore_stats": {"Electronics": {"iterations": 0, "users_before": 0, "users_after": 0, "items_before": 0, "items_after": 0, "edges_before": 0, "edges_after": 0}},
+  "phase0": {"overlap_rate": 0.0, "cross_category_linked": true, "selected_multi_category_users": 0, "pairwise": {...}},
   "counts": {"train": {"Electronics": {"users": 0, "items": 0, "purchases": 0}}, "val": {...}, "test": {...}}
 }
 ```
@@ -134,7 +138,10 @@ users_val/test เก็บ `purchases` ด้วย เพราะ M7 ต้�
 | metadata มี seed + วันที่ | `seed` เป็น int, `split_date` parse เป็น ISO-8601 ได้ |
 | Phase 0 บันทึกแล้ว | `phase0.overlap_rate` และ `cross_category_linked` มีค่า |
 
-เพิ่มเติม: ทุก `asin` ใน purchases ต้องอยู่ใน `items_in_scope.json`
+เพิ่มเติม:
+- item ของทุก purchase (ตาม `item_key`) ต้องอยู่ใน `items_in_scope.json`
+- เมื่อ linked: จำนวน user ใน output ที่มี purchase ≥ 2 หมวด ต้องได้อย่างน้อย 99% ของ `phase0.selected_multi_category_users` (ไม่ใช่ 100% เพราะ item ที่อยู่สองหมวดถูกเก็บครั้งเดียว)
+
 `validate.py` รันแยกได้: `python -m src.m1_ingestion.validate <output_dir>`
 
 ## 6. Interface (architecture §8)
