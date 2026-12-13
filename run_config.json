@@ -14,6 +14,16 @@
         "Clothing": "Clothing_Shoes_and_Jewelry.jsonl.gz",
         "Home_and_Kitchen": "Home_and_Kitchen.jsonl.gz"
       }
+    },
+    "M2": {
+      "version": 1,
+      "min_fields": 5,
+      "currency": "USD",
+      "metadata_files": {
+        "Electronics": "meta_Electronics.jsonl.gz",
+        "Clothing": "meta_Clothing_Shoes_and_Jewelry.jsonl.gz",
+        "Home_and_Kitchen": "meta_Home_and_Kitchen.jsonl.gz"
+      }
     }
   },
   "data_paths": {
