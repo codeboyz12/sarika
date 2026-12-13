@@ -31,7 +31,16 @@ EXCLUDED_NAMES = {
 EMPTY_WORDS = {"none", "null", "nan", "n/a", "not applicable", "unknown"}
 
 # Direction marks and zero-width characters that Amazon puts inside values
-INVISIBLE = re.compile("[​‎‏﻿]")
+INVISIBLE = re.compile("[\u200b\u200e\u200f\ufeff]")
+
+# Real HTML tags only. Sellers also write "<1> Note", "<3W" or "<A New Experience>",
+# which is product text, so names must be listed and attributes must look like a="b".
+_ATTRIBUTES = r"""(?:\s+[\w-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>]+))*\s*/?"""
+INLINE_TAG = re.compile(r"</?(?:a|b|i|u|em|strong|span|font|small|big)" + _ATTRIBUTES + ">", re.I)
+BLOCK_TAG = re.compile(
+    r"</?(?:p|br|hr|div|center|ul|ol|li|h[1-6]|table|tbody|thead|tr|td|th|sup|sub)" + _ATTRIBUTES + ">",
+    re.I,
+)
 
 # Accepted unit spellings (lower case) -> unit written to the fact sheet.
 # Single letters such as "A", "W" or "L" are left out on purpose: they are mostly
@@ -93,7 +102,9 @@ def clean_value(value: Any) -> Optional[str]:
         return str(value) if math.isfinite(value) else None
     if not isinstance(value, str):
         return None
-    text = " ".join(INVISIBLE.sub("", html.unescape(value)).split())
+    text = INVISIBLE.sub("", html.unescape(value))
+    text = BLOCK_TAG.sub(" ", INLINE_TAG.sub("", text))  # block tags separate words, inline tags do not
+    text = " ".join(text.split())
     return None if not text or text.lower() in EMPTY_WORDS else text
 
 
