@@ -79,15 +79,15 @@ docker run --rm -v "$PWD/src:/app/src" sarika python -m pytest src/tests -q
 - **Branch**: `m2/report`
 - **Files**: `src/m2_factsheet/report.py`, `src/tests/test_m2_report.py`
 - **Scope**: `build_index(...)`, `match_stats(...)`, `build_completeness_report(...)`
-- **Tests**: ตัวเลขต่อหมวดตรงกับที่คำนวณมือ; match 29.9% → alert, 30% → ไม่ alert; ตัวหารเป็น 0 ไม่ error; `use_icecat=false` → `not_used`
+- **Tests**: ตัวเลขต่อหมวดตรงกับที่คำนวณมือ; ตัวหารเป็น 0 ไม่ error; `icecat` มี `status: "excluded"` เสมอ
 
 ## T08 — `validate.py`
 - **Branch**: `m2/validate`
 - **Files**: `src/m2_factsheet/validate.py`, `src/tests/test_m2_validate.py`
 - **Scope**: `validate_outputs(output_dir, scope, min_fields) -> ValidationReport` + CLI ใช้ `ValidationReport` ของ M1 โดย import (ไม่ย้ายไฟล์ใน task นี้)
-- **Tests**: output ถูกต้อง → ผ่านทุกข้อ และกรณีไม่ผ่านข้อละ 1 แบบ ได้แก่ asin หาย, asin อยู่ทั้งสองรายการ, key `field_id` ซ้ำใน JSON, ชื่อ field ซ้ำ, field ไม่ถึงเกณฑ์, ค่าว่าง/null, ไม่มีอัตรา match, `has_price` ไม่ตรง
+- **Tests**: output ถูกต้อง → ผ่านทุกข้อ และกรณีไม่ผ่านข้อละ 1 แบบ ได้แก่ asin หาย, asin อยู่ทั้งสองรายการ, key `field_id` ซ้ำใน JSON, ชื่อ field ซ้ำ, field ไม่ถึงเกณฑ์, ค่าว่าง/null, ไม่มีอัตรา match ของ ABO, `has_price` ไม่ตรง
 
-## T09 — `run.py` (end-to-end ไม่รวม Icecat)
+## T09 — `run.py` (end-to-end)
 - **Branch**: `m2/run`
 - **Files**: `src/m2_factsheet/run.py`, `src/tests/test_m2_run.py`
 - **Scope**: `run(config, inputs) -> ModuleOutputs` + CLI; ใช้ version dir, skip และ `.tmp` แบบเดียวกับ M1
@@ -98,17 +98,9 @@ docker run --rm -v "$PWD/src:/app/src" sarika python -m pytest src/tests -q
   - ไม่มี `m1.done` หรือยังไม่ extract → error ที่บอกวิธีแก้
   - ไม่มี `user_id` หรือข้อความรีวิวของ M1 ใน output
 
-## T10 — Icecat (ต้องมีบัญชีก่อน)
-- **เงื่อนไข**: ผู้ใช้สมัคร Open Icecat และตรวจเงื่อนไขการใช้และเผยแพร่แล้ว
-- **T10a** `m2/icecat-match`: `icecat.py`, `test_m2_icecat.py` — อ่าน index และจับคู่ UPC / brand + model
-  - **Tests**: ตัวพิมพ์และขีดต่างกันยังตรง; brand ตรงแต่ model ไม่ตรง → ไม่จับคู่; ตรงหลายรายการ → `ambiguous`
-- **T10b** `m2/icecat-fields`: ไฟล์เดิม — แปลง spec เป็น fields (ชื่อ, ค่า, หน่วย)
-- **T10c** `m2/icecat-run`: `run.py`, `test_m2_run.py` — เชื่อมเข้ากับ pipeline เมื่อ `use_icecat: true`
-- ถ้ายังไม่มีบัญชี ข้ามไป T11 ได้ และทำเป็น v2 ภายหลัง
-
-## T11 — รันข้อมูลจริง
+## T10 — รันข้อมูลจริง
 - **Branch**: `m2/real-run-v1`
-- **Files**: `CHANGELOG.md` (และ `run_config.json` ถ้าเปิดใช้ Icecat)
+- **Files**: `CHANGELOG.md`
 - **Scope**:
   1. โหลด metadata → extract → ตรวจ → ลบไฟล์ดิบ ทีละหมวด (design §8)
   2. วัดเวลาและขนาดจาก 1,000 รายการ ถ้าพื้นที่ไม่พอให้หยุดแจ้งผู้ใช้
@@ -121,5 +113,5 @@ docker run --rm -v "$PWD/src:/app/src" sarika python -m pytest src/tests -q
 
 ## ลำดับ
 ```
-T00 → T01 → T02 → T03 → T04 → T05 → T06 → T07 → T08 → T09 → (T10a → T10b → T10c) → T11
+T00 → T01 → T02 → T03 → T04 → T05 → T06 → T07 → T08 → T09 → T10
 ```
