@@ -1,0 +1,24 @@
+{
+  "run_id": "run_001",
+  "seed": 42,
+  "modules": {
+    "M1": {
+      "version": 1,
+      "k_core": 5,
+      "split_ratio": [0.70, 0.15, 0.15],
+      "item_key": "parent_asin",
+      "max_users_per_category": 5000,
+      "overlap_link_threshold": 0.05,
+      "categories": {
+        "Electronics": "Electronics.jsonl.gz",
+        "Clothing": "Clothing_Shoes_and_Jewelry.jsonl.gz",
+        "Home_and_Kitchen": "Home_and_Kitchen.jsonl.gz"
+      }
+    }
+  },
+  "data_paths": {
+    "raw": "/data/raw",
+    "outputs": "/data/outputs",
+    "cache": "/cache/llm"
+  }
+}
