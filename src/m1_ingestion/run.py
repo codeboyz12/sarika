@@ -10,9 +10,10 @@ import json
 import shutil
 import sys
 from array import array
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Set
 
 import numpy as np
 
@@ -58,6 +59,21 @@ def _clean_reviews(path: Path, category: str, stats: Dict[str, int] = None):
         stats.update(counter.to_dict(), dropped_unidentifiable=unidentifiable)
 
 
+def _users_to_keep(
+    sampled: Dict[str, List[int]], kept_users: Dict[str, List[int]], linked: bool
+) -> Dict[str, Set[int]]:
+    """Which users' reviews to keep in each category (design.md §3.3).
+
+    linked=True  -> every selected user, in every category where they passed k-core,
+                    even if they were sampled from a different category.
+    linked=False -> only the users sampled from that category.
+    """
+    if not linked:
+        return {cat: set(users) for cat, users in sampled.items()}
+    selected = {u for users in sampled.values() for u in users}
+    return {cat: {u for u in users if u in selected} for cat, users in kept_users.items()}
+
+
 def run(config: RunConfig, inputs: ModuleInputs = ModuleInputs()) -> ModuleOutputs:
     p = config.module(MODULE_ID)
     k, item_key, categories = p["k_core"], p["item_key"], p["categories"]
@@ -97,14 +113,20 @@ def run(config: RunConfig, inputs: ModuleInputs = ModuleInputs()) -> ModuleOutpu
         split_by_hash.update(dict.fromkeys(hashes, split))
     _log(f"phase0 overlap_rate={phase0['overlap_rate']:.4f}, users selected={len(split_by_hash)}")
 
+    keep = _users_to_keep(sampled, kept_users, phase0["cross_category_linked"])
+    if phase0["cross_category_linked"]:
+        # Counted here, before Pass 2, so validate.py can compare it with the written files
+        categories_per_user = Counter(u for users in keep.values() for u in users)
+        phase0["selected_multi_category_users"] = sum(n >= 2 for n in categories_per_user.values())
+        _log(f"selected users in 2+ categories: {phase0['selected_multi_category_users']}")
+
     # Pass 2: re-read and keep full reviews of selected users, on k-core items only
     reviews: List[Review] = []
     split_of: Dict[str, str] = {}
     for cat in sorted(categories):
-        selected = set(sampled[cat])
         for r in _clean_reviews(config.path("raw") / RAW_SUBDIR / categories[cat], cat):
             uh = hash64(r.user_id)
-            if uh in selected and hash64(item_id(r, item_key)) in kept_items[cat]:
+            if uh in keep[cat] and hash64(item_id(r, item_key)) in kept_items[cat]:
                 reviews.append(r)
                 split_of[r.user_id] = split_by_hash[uh]
 

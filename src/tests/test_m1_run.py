@@ -124,3 +124,57 @@ def test_unfinished_final_dir_is_not_overwritten(cfg, tmp_path):
 
     with pytest.raises(RuntimeError, match="without m1.done"):
         run(cfg)
+
+
+def _write_raw_shared(raw_dir):
+    """All 3 categories share the same 10 users. EU0 also has 1 Clothing review,
+    which is too few for the Clothing k-core."""
+    d = raw_dir / "amazon_reviews_2023"
+    d.mkdir(parents=True)
+    for c, (cat, name) in enumerate(FILES.items()):
+        lines = [_line(f"U{u}", f"{cat[0]}I{i}", ts=c * 1000 + u * 10 + i)
+                 for u in range(10) for i in range(6)]
+        if cat == "Electronics":
+            lines += [_line("EU0", f"EI{i}", ts=5000 + i) for i in range(6)]
+        if cat == "Clothing":
+            lines.append(_line("EU0", "CI0", ts=6000))
+        with gzip.open(d / name, "wt", encoding="utf-8") as f:
+            f.write("\n".join(json.dumps(x) for x in lines) + "\n")
+
+
+def _records(out):
+    return [r for f in SPLIT_FILES for r in read_json(out / f)]
+
+
+def test_linked_users_keep_history_from_every_category(tmp_path):
+    """Regression for m1-v1: a user sampled in one category lost the other categories."""
+    _write_raw_shared(tmp_path / "raw")
+    out = run(_config(tmp_path, max_users_per_category=2)).output_dir
+    records = _records(out)
+
+    phase0 = read_json(out / "split_metadata.json")["phase0"]
+    assert phase0["cross_category_linked"] is True
+    shared = [r for r in records if r["user_id"] != "EU0"]
+    assert shared
+    for r in shared:
+        assert len(r["purchases"]) == 18  # 6 items x 3 categories
+        assert {p["category"] for p in r["purchases"]} == set(FILES)
+    assert phase0["selected_multi_category_users"] == len(shared)
+
+
+def test_linked_history_excludes_categories_where_user_failed_k_core(tmp_path):
+    _write_raw_shared(tmp_path / "raw")
+    out = run(_config(tmp_path, max_users_per_category=None)).output_dir
+
+    eu0 = next(r for r in _records(out) if r["user_id"] == "EU0")
+    assert {p["category"] for p in eu0["purchases"]} == {"Electronics"}
+
+
+def test_not_linked_keeps_only_sampled_categories(tmp_path):
+    _write_raw_shared(tmp_path / "raw")
+    cfg = _config(tmp_path, max_users_per_category=2, overlap_link_threshold=1.0)
+    records = _records(run(cfg).output_dir)
+
+    # EU0 is in one category only, so overlap is 10/11 < 1.0 -> not linked
+    assert len(records) == 6  # 2 sampled users x 3 categories, one record each
+    assert all({p["category"] for p in r["purchases"]} == {r["category"]} for r in records)
