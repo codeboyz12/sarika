@@ -1,9 +1,9 @@
 {
-  "run_id": "run_001",
+  "run_id": "run_002",
   "seed": 42,
   "modules": {
     "M1": {
-      "version": 1,
+      "version": 2,
       "k_core": 5,
       "split_ratio": [0.70, 0.15, 0.15],
       "item_key": "parent_asin",
