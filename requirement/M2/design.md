@@ -144,3 +144,15 @@ Filter   ไม่มี metadata หรือ field < min_fields → ตัด�
 | D4 | Icecat | **ไม่ใช้ (ผู้ใช้ตัดสินใจ 2026-12-13)** | กังวลเรื่อง license เพราะ M9 จะเผยแพร่ dataset; เป็นการตั้งใจไม่ทำ requirement ข้อ 2 และเกณฑ์อัตรา match ของ Icecat โดยไม่แก้ `requirement.md`; spec ของ Electronics จึงมาจาก metadata ของ Amazon เท่านั้น |
 | D5 | เพิ่ม `average_rating`, `rating_number`, `store`, `category_path` | เพิ่ม | อยู่นอกรายการใน requirement ข้อ 1 แต่ M5 ต้องมีหลักฐานสำหรับ social proof |
 | D6 | ABO match เพียง 0.39% | ทำตาม requirement และรายงานค่าจริง | ช่วยข้อมูลได้น้อยมาก แต่ metadata ของหมวดนี้มี details ค่ากลาง 19 รายการอยู่แล้ว |
+
+## 10. License ของแหล่งข้อมูล (ตรวจเมื่อ 2026-12-13, ไม่ใช่คำแนะนำทางกฎหมาย)
+
+| แหล่ง | สถานะ |
+|---|---|
+| Amazon Reviews 2023 (ข้อมูล) | **ไม่มี license** ผู้ดูแลแจ้งว่าไม่อยู่ในฐานะที่จะกำหนด license ได้ และเปิดให้ใช้ "primarily for research purposes" โดยผู้ใช้ต้องทำตามจริยธรรมและกฎหมายที่เกี่ยวข้องเอง ([ที่มา](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/discussions/1)) |
+| โค้ดใน repo `hyp1231/AmazonReviews2023` | MIT ครอบคลุมเฉพาะโค้ด ไม่รวมข้อมูล |
+| ABO | CC BY 4.0 ต้องให้เครดิต |
+
+- งานที่เผยแพร่ต้องอ้างอิง Hou et al. (2024), *Bridging Language and Items for Retrieval and Recommendation*, arXiv:2403.03952
+- ไม่พบข้อความที่อนุญาตให้เผยแพร่ข้อมูลต่อ จึงใช้ M2 output ภายในงานวิจัยเท่านั้น **จนกว่าจะตัดสินใจเรื่องขอบเขตของ `released_dataset/` ก่อนเริ่ม M9**
+- ทุก field มี `source` กำกับ เพื่อให้แยกข้อมูลตามแหล่งได้ตอนเผยแพร่
