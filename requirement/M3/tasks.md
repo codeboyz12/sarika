@@ -22,9 +22,12 @@ docker run --rm -v "$PWD/src:/app/src" sarika python -m pytest src/tests -q
 
 ## T01 — `common/llm_client.py`
 - **ไฟล์**: `src/common/llm_client.py`, `src/tests/test_llm_client.py`
-- **ขอบเขต**: `LLMClient.complete(model, system, user, params) -> LLMResult(text, input_tokens, output_tokens, cache_read_tokens)` รองรับ structured output และ effort
-- **ทดสอบ** (SDK ปลอม):
-  - ส่งพารามิเตอร์ครบ
+- **ขอบเขต**:
+  - `LLMClient.complete(model, system, user, params) -> LLMResult(text, input_tokens, output_tokens, cache_read_tokens)` รองรับ structured output และ effort
+  - backend `anthropic` (SDK) และ `openai_compatible` (HTTP ด้วย standard library) เลือกจาก `llm_provider` (D13, **เปิด issue**)
+- **ทดสอบ** (SDK และ HTTP ปลอม):
+  - ส่งพารามิเตอร์ครบทั้งสอง backend
+  - ผลของทั้งสอง backend อยู่ในรูป `LLMResult` เดียวกัน
   - `stop_reason` เป็น refusal หรือ max_tokens → error ที่ชัดเจน
   - ไม่มี key → error ที่บอกวิธีตั้ง
 
@@ -107,13 +110,28 @@ docker run --rm -v "$PWD/src:/app/src" sarika python -m pytest src/tests -q
   - validate ไม่ผ่าน → ไม่มี `v{n}/`
   - ไม่มีข้อมูลของ test split
 
-## T11 — Pilot 100 คน (API จริง)
+## T10b — `pilot_eval.py`
+- **ไฟล์**: `src/m3_persona/pilot_eval.py`, `src/tests/test_m3_pilot_eval.py`
+- **ขอบเขต**:
+  - อ่านผล pilot ของทุกโมเดล และ gold จาก annotator
+  - คำนวณตัววัดทั้ง 5 ตัวตาม design §4.8
+  - สร้างไฟล์สำหรับให้คะแนนค่าของ field แบบไม่รู้ว่าเป็นโมเดลไหน (สลับลำดับด้วย seed)
+  - ตัดสินตามกติกาเลือก
+- **ทดสอบ**: ตัวอย่างเล็กที่คำนวณมือได้ ทุกตัววัดถูก, ลำดับสลับไม่เปิดเผยชื่อโมเดล และกติกาเลือกครบทุกกรณี (open-weight ผ่าน, ไม่ผ่าน, ไม่มีใครผ่าน)
+
+## T11 — Pilot เทียบโมเดล (API จริง)
 - **ไฟล์**: ไม่มีการแก้โค้ด (ถ้าต้องแก้ prompt ให้เปิด PR แยก)
-- **ขอบเขต**: `--dry-run` ทั้งหมด → pilot train 100 คนที่สุ่มด้วย seed → อ่านผลด้วยตา 20 คน
+- **ต้องมีก่อน**: ชุด gold 40 คนจาก annotator และผู้ใช้อนุมัติเกณฑ์ใน design §4.8, D12 และงบประมาณ
+- **ขอบเขต**:
+  1. `--dry-run` เพื่อยืนยันจำนวน call
+  2. รัน 100 คน × 3 โมเดล × 2 prompt
+  3. ผู้ใช้ให้คะแนนค่าของ field แบบ blind
+  4. `pilot_eval` คำนวณผล
 - **รายงานให้ผู้ใช้**:
+  - ตัววัดทุกตัวของทุกโมเดล
   - token และค่าใช้จ่ายจริงต่อ call และประมาณการรันเต็มใหม่
-  - % field ที่เป็น null, quote ที่ถูกตัด และตัวอย่างหลักฐานดีและแย่
-- **ผู้ใช้ตัดสินใจ**: ใช้โมเดลเดิม เปลี่ยนโมเดล หรือแก้ prompt ก่อนรันเต็ม
+  - ตัวอย่างหลักฐานดีและแย่
+- **ผู้ใช้ตัดสินใจ**: ยืนยันโมเดลตามกติกา แล้วตั้ง `llm_model` และ `llm_provider` ใน config (PR แยก)
 
 ## T12 — รันจริง
 - **ไฟล์**: `CHANGELOG.md`
@@ -128,6 +146,10 @@ docker run --rm -v "$PWD/src:/app/src" sarika python -m pytest src/tests -q
 
 ## ลำดับ
 ```
-T00 → T00b → T01 → T02 → T03 → T04 → T05 → T06 → T07 → T08 → T09 → T10 → T11 → T12
+T00 → T00b → T01 → T02 → T03 → T04 → T05 → T06 → T07 → T08 → T09 → T10 → T10b → T11 → T12
 ```
 T03–T07 ไม่ขึ้นต่อกัน สลับลำดับได้ แต่ต้องเสร็จก่อน T08
+
+**ไม่ต้องใช้งบ API จนถึง T11** เพราะ T00–T10b ใช้ client ปลอมทั้งหมด จึงทำต่อได้ระหว่างรองบ
+
+**annotator ใช้โค้ดของ T03 (target) และ T06 (เลือกรีวิว) จึงควรทำ T00b, T03, T06 ก่อน** เพื่อให้ annotator เห็นรีวิวชุดเดียวกับที่ LLM เห็น
