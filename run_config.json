@@ -24,6 +24,21 @@
         "Clothing": "meta_Clothing_Shoes_and_Jewelry.jsonl.gz",
         "Home_and_Kitchen": "meta_Home_and_Kitchen.jsonl.gz"
       }
+    },
+    "M3": {
+      "version": 1,
+      "m1_version": 2,
+      "m2_version": 1,
+      "splits": ["train", "val"],
+      "llm_provider": null,
+      "llm_model": null,
+      "llm_effort": "low",
+      "llm_concurrency": 8,
+      "pilot_candidates": ["claude-haiku-5-5", "claude-sonnet-5-5"],
+      "max_review_chars": 12000,
+      "budget_ratio": {"tight": 0.3, "fit": 0.4, "loose": 0.3},
+      "twin_file": "twin2k500/wave1_3_response.csv",
+      "walk_away_ranges": {"high": [1.00, 1.10], "medium": [1.10, 1.25], "low": [1.25, 1.50]}
     }
   },
   "data_paths": {
