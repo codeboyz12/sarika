@@ -6,6 +6,7 @@ import pytest
 from src.annotation.sample import (
     add_strata, build_manifest, candidates, gold_order, main, pilot_sample,
 )
+from src.m3_persona.layer2 import CODEBOOK_VERSION
 
 CATS = ("Clothing", "Electronics", "Home_and_Kitchen")
 
@@ -76,7 +77,7 @@ def test_manifest_lists_gold_then_repeats_with_enough_gap():
         assert item["repeat_of"] == item["user_id"]
         assert item["index"] - first_seen[item["user_id"]] > 15
     assert all(i["target_review_id"] not in i["review_ids_shown"] for i in items)
-    assert m["codebook_version"] == "v1" and len(m["reserve"]) == 60
+    assert m["codebook_version"] == CODEBOOK_VERSION and len(m["reserve"]) == 60
 
 
 def test_cli_writes_manifest_from_train_only_and_never_overwrites(tmp_path, capsys):
@@ -90,7 +91,7 @@ def test_cli_writes_manifest_from_train_only_and_never_overwrites(tmp_path, caps
     config = {"run_id": "t", "seed": 42, "data_paths": {"raw": "r", "outputs": str(out), "cache": "c"},
               "modules": {"M1": {"version": 2}, "M3": {"max_review_chars": 12_000},
                           "ANNOTATION": {"set_id": "gold_v1", "n_pilot": 100, "n_gold": 40, "n_repeat": 4,
-                                         "repeat_after": 20, "annotator": "A1", "codebook_version": "v1",
+                                         "repeat_after": 20, "annotator": "A1", "codebook_version": CODEBOOK_VERSION,
                                          "m1_version": 2, "m2_version": 1}}}
     cfg = tmp_path / "run_config.json"
     cfg.write_text(json.dumps(config))
