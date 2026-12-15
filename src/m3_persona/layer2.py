@@ -2,14 +2,14 @@
 
 The LLM is never trusted on evidence: every quote must be found in the review it cites,
 otherwise it is dropped, and a field left without evidence becomes value=None, confidence="low".
-FIELD_DEFINITIONS is codebook v1; the annotator tool shows the same text to the human annotator.
+FIELD_DEFINITIONS and RULES are the codebook (CODEBOOK_VERSION); the annotator tool shows the same text to the human annotator.
 """
 import html
 import json
 import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-CODEBOOK_VERSION = "v1"
+CODEBOOK_VERSION = "v2"  # v2: value is a keyword list (issue #60)
 FIELDS = ("preferred_features", "dislikes", "typical_use_case", "quality_priority")
 FIELD_DEFINITIONS = {
     "preferred_features": "Product attributes the user praises or looks for.",
@@ -20,7 +20,7 @@ FIELD_DEFINITIONS = {
 }
 CONFIDENCE = ("high", "medium", "low")
 RULES = """Rules:
-- value: a short English phrase of at most 10 words, or null when no review supports the field directly.
+- value: short English keywords separated by "; ", one per distinct preference (products may differ), e.g. "battery life; soft fabric; easy setup". For quality_priority use exactly one of: durability, comfort, performance, appearance, value. Use null when no review supports the field directly.
 - evidence: one or more items, each with the review_id and a quote copied word for word from that review's title or text.
 - confidence: "high" = clear evidence in 2 or more reviews; "medium" = clear evidence in 1 review; "low" = only implied.
 - If value is null, use confidence "low" and an empty evidence list. Never guess."""
