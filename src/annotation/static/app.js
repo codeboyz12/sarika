@@ -197,7 +197,7 @@ function toggleNull(k) {
 // ---------- events ----------
 $("reviews").addEventListener("mouseup", takeSelection);
 $("cards").addEventListener("click", (ev) => {
-  const t = ev.target, card = t.closest(".card");
+  const t = ev.target.closest("button, input") || ev.target, card = t.closest(".card");  // a keycap inside a button counts as the button
   if (!card) return;
   S.active = +card.dataset.k;
   const e = S.fields[S.meta.fields[S.active]];
