@@ -30,6 +30,15 @@ def test_long_history_drops_whole_older_reviews():
     assert reviews[0]["text"].endswith('"perfect for travel"')  # entities decoded
 
 
+def test_br_tags_become_line_breaks_and_other_angle_text_stays():
+    raw = purchase("rB", "B", 400, "Good<BR>value", "Pros:<br /><br />light &amp; small<br/>Cons: <sigh> none")
+    shown, _ = select_reviews([raw], TARGET, 10_000)
+    assert shown[0]["title"] == "Good\nvalue"
+    assert shown[0]["text"] == "Pros:\n\nlight & small\nCons: <sigh> none"
+    layer2, stats = parse_layer2(answer(dislikes=field("none", "low", ("rB", "light & small Cons:"))), shown)
+    assert stats["quotes_invalid"] == 0  # a quote across a former <br> still matches
+
+
 def test_newest_review_is_kept_even_if_alone_too_long():
     reviews, truncated = select_reviews(PURCHASES, TARGET, 5)
     assert [r["review_id"] for r in reviews] == ["r3"] and truncated
