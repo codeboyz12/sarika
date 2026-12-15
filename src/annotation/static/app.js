@@ -87,7 +87,7 @@ function renderCards() {
       `<div class="controls"><span class="seg">${conf}</span>` +
       `<button data-null="1" class="${isNull ? "on" : ""}"><kbd>N</kbd>ไม่มีหลักฐาน</button></div>` +
       `<input class="value" value="${isNull ? "" : esc(e.value)}"${off} placeholder="${isNull ? "null" :
-        "วลีภาษาอังกฤษ ไม่เกิน 10 คำ"}"${f === "quality_priority" ? ' list="qp"' : ""}>` +
+        f === "quality_priority" ? "เลือก 1 ค่า" : "คีย์เวิร์ดภาษาอังกฤษ คั่นด้วย ;"}"${f === "quality_priority" ? ' list="qp"' : ""}>` +
       `<div class="hint">ลากเลือกข้อความในรีวิวเพื่อเพิ่มหลักฐาน</div><ul>${evs}</ul></section>`;
   }).join("") + `<datalist id="qp">${QUALITY.map((v) => `<option value="${v}">`).join("")}</datalist>`;
 }
@@ -211,7 +211,10 @@ function takeSelection() {
   if (start === end) return;
   const e = S.fields[S.meta.fields[S.active]];
   if (e.value === null) Object.assign(e, emptyField());  // a quote cancels "no evidence"
-  e.evidence.push({ review_id: review.review_id, part: box.dataset.part, quote: full.slice(start, end), start, end });
+  const quote = full.slice(start, end), field = S.meta.fields[S.active];
+  e.evidence.push({ review_id: review.review_id, part: box.dataset.part, quote, start, end });
+  // Codebook v2: the quote is appended to the value as a draft keyword, to be trimmed (#60).
+  if (field !== "quality_priority") e.value = e.value.trim() ? `${e.value}; ${quote}` : quote;
   changed(true);
 }
 function toggleNull(k) {
