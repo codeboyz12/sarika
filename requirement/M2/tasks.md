@@ -62,7 +62,7 @@ docker run --rm -v "$PWD/src:/app/src" sarika python -m pytest src/tests -q
 ## T05 — `abo.py`: จับคู่
 - **Branch**: `m2/abo-match`
 - **Files**: `src/m2_factsheet/abo.py`, `src/tests/test_m2_abo.py`
-- **Scope**: `match_abo(scope, children, listings) -> {parent_asin: (item_id, via_child)}`
+- **Scope**: `match_abo(scope, children, listings) -> {parent_asin: (listing, via_child)}` คืน listing ทั้งรายการ (`item_id` อยู่ใน `listing["item_id"]`) เพื่ออ่าน ABO รอบเดียวและเก็บในหน่วยความจำเฉพาะรายการที่อาจตรง (#33)
 - **Tests**: ตรง parent ได้ก่อน child; หลาย child → เลือกตัวเดิมเสมอแม้ input สลับลำดับ; ไม่ตรง → ไม่มีในผล
 
 ## T06 — `sheet.py`
