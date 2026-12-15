@@ -10,6 +10,7 @@ M3 สร้าง persona 3 ชั้นต่อผู้ใช้ 1 คน �
 - **ใช้ LLM** เฉพาะ Layer 2 และ B1 อย่างละ 1 call ต่อคน ทุก call ผ่าน `CachedLLMClient`
 - **ไม่ใช้ LLM** ใน Layer 1 (ดึงจากข้อมูล), Layer 3 (สุ่มจาก Twin-2K-500 ด้วย seed) และ `budget_condition` (กำหนดด้วย quota)
 - M3 เป็นโมดูลแรกที่เรียก LLM จึงต้องสร้าง `src/common/llm_client.py` และ `llm_cache.py` ตาม architecture §4 ด้วย
+- **โมเดลเลือกด้วย pilot เทียบโมเดล** กับชุดคำตอบอ้างอิงที่คนทำ (§4.8) ไม่เลือกล่วงหน้า
 
 ## 2. ข้อเท็จจริงที่วัดจากข้อมูลจริง (2026-12-15)
 
@@ -49,7 +50,9 @@ M3 สร้าง persona 3 ชั้นต่อผู้ใช้ 1 คน �
   "version": 1,
   "m1_version": 2, "m2_version": 1,
   "splits": ["train", "val"],
-  "llm_model": "<D4: รอผู้ใช้เลือก>",
+  "llm_model": "<เลือกจาก pilot ใน T11>",
+  "llm_provider": "<anthropic | openai_compatible>",
+  "pilot_candidates": ["<open-weight checkpoint, D12>", "claude-haiku-5-5", "claude-sonnet-5-5"],
   "llm_effort": "low",
   "llm_concurrency": 8,
   "max_review_chars": 12000,
@@ -124,9 +127,12 @@ M3 สร้าง persona 3 ชั้นต่อผู้ใช้ 1 คน �
 
 ### 4.7 LLM infrastructure (`src/common/`)
 - **`llm_client.py`**:
-  - หุ้ม Anthropic SDK เป็นจุดเดียวที่ import `anthropic` (D9)
-  - รองรับ structured output, effort และนับ token
-  - โมดูลอื่นห้าม import SDK เอง
+  - interface เดียว รองรับ 2 backend:
+    - `anthropic`: ผ่าน Anthropic SDK (D9)
+    - `openai_compatible`: HTTP ด้วย standard library ไปยังผู้ให้บริการโมเดล open-weight ไม่ต้องเพิ่ม dependency
+  - backend เลือกจาก `llm_provider` ใน config **ต่างจาก architecture §4 และ CLAUDE.md ที่กำหนด Anthropic อย่างเดียว จะเปิด issue** (D13)
+  - รองรับ structured output (JSON schema), effort และนับ token
+  - โมดูลอื่นห้าม import SDK หรือเรียก HTTP เอง ต้องผ่าน `CachedLLMClient` เท่านั้น
 - **`llm_cache.py`** (`CachedLLMClient`):
   - ทำตาม architecture §4 คือ append-only, เก็บ token, `stats.json`
   - **key เพิ่ม `params`** (schema, effort, max_tokens เป็น JSON เรียง key) ต่อท้าย model, system และ user เพื่อไม่ให้ใช้คำตอบเก่าเมื่อ schema เปลี่ยน ซึ่งต่างจาก architecture จะเปิด issue (D10)
@@ -134,6 +140,25 @@ M3 สร้าง persona 3 ชั้นต่อผู้ใช้ 1 คน �
   - ใช้ thread pool ขนาด `llm_concurrency`
   - เขียนผลทีละผู้ใช้ ถ้าหยุดกลางทาง รันใหม่จะได้จาก cache ไม่เสียเงินซ้ำ
 - **Reproducibility**: LLM ไม่ deterministic แต่ cache ทำให้รันซ้ำได้ผลเดิม จึงบันทึกชื่อโมเดล, effort และ hash ของ prompt template ลง report
+
+### 4.8 เลือกโมเดลด้วย pilot เทียบโมเดล (T11)
+แนวทางตาม Spirling (2023, *Nature*) และ Törnberg (2024, *Sociologica*): ควรใช้โมเดล open-weight ที่ทำซ้ำได้ ถ้าใช้โมเดลปิดต้องมีเหตุผลชัด และต้อง validate กับคำตอบที่คนทำ
+
+- **ผู้ใช้ pilot**: train 100 คน สุ่มด้วย seed แบ่งชั้นตามหมวดหลักและความยาวรีวิว ใช้ชุดเดียวกันทุกโมเดล
+- **ชุดคำตอบอ้างอิง (gold)**: 40 คนจาก 100 คนนี้ ทำด้วยเครื่องมือ annotator แยก (`requirement/tools/annotator/`) โดยผู้ทำ **ไม่เห็นผลของโมเดล** และเห็นรีวิวชุดเดียวกับที่ LLM เห็น
+- **Prompt stability**: ทุกโมเดลรัน 2 ถ้อยคำ prompt ที่ความหมายเดียวกัน
+- **เกณฑ์ (ตั้งก่อนดูผล, ตัวเลขรออนุมัติ)**:
+
+  | ตัววัด | วิธีคำนวณ | เกณฑ์ |
+  |---|---|---:|
+  | quote ใช้ได้ | quote ที่ผ่านการตรวจ substring ÷ quote ทั้งหมด | ≥ 95% |
+  | ตัดสิน null ตรงกับ gold | field ที่ทั้งคู่ null หรือทั้งคู่มีค่า ÷ field ทั้งหมด | ≥ 80% |
+  | หลักฐานระดับรีวิว | F1 ของชุด `review_id` ที่อ้างเทียบกับ gold | ≥ 0.6 |
+  | ค่าของ field ถูกต้อง | ผู้ทำ gold ให้คะแนนแบบไม่รู้ว่าเป็นโมเดลไหน (ถูก / ถูกบางส่วน / ผิด) นับถูกและถูกบางส่วน | ≥ 80% |
+  | Prompt stability | ตัดสิน null ตรงกันระหว่าง 2 prompt | ≥ 80% |
+
+- **กติกาเลือก**: open-weight ผ่านทุกเกณฑ์ → ใช้ open-weight; ไม่ผ่าน → โมเดลปิดที่ถูกที่สุดที่ผ่าน พร้อมรายงานผลเทียบเป็นเหตุผล; ไม่มีโมเดลใดผ่าน → แก้ prompt แล้ว pilot ใหม่เป็นรอบที่ 2
+- **การรายงาน**: ทุกตัววัดของทุกโมเดล รวมค่าที่ไม่ผ่าน และ agreement ของ gold เมื่อทำซ้ำ (§ annotator)
 
 ## 5. Output — `{outputs}/m3/v{version}/`
 `personas/{user_id}.json`:
@@ -175,7 +200,8 @@ M3 สร้าง persona 3 ชั้นต่อผู้ใช้ 1 คน �
 ## 7. Source layout — `src/m3_persona/` และ `src/common/`
 | ไฟล์ | หน้าที่ | Pure / I/O |
 |---|---|---|
-| `common/llm_client.py` | หุ้ม Anthropic SDK | I/O |
+| `common/llm_client.py` | interface เดียวสำหรับ Anthropic และ OpenAI-compatible | I/O |
+| `m3_persona/pilot_eval.py` | เทียบผล pilot กับชุดคำตอบอ้างอิง (§4.8) | pure |
 | `common/llm_cache.py` | `CachedLLMClient` | I/O |
 | `target.py` | เลือก target + Layer 1 | pure |
 | `twin.py` | อ่าน Twin CSV และคำนวณคะแนน scale | อ่านแยกจาก logic |
@@ -200,7 +226,7 @@ M3 สร้าง persona 3 ชั้นต่อผู้ใช้ 1 คน �
 - ประมาณ token จากจำนวนตัวอักษร ÷ 4 ส่วนรีวิวสูงสุด ~3,000 token มาจากการจำกัดที่ 12,000 ตัวอักษร
 - ตัวเลขที่ไม่แน่นอนที่สุดคือ thinking token ใน output เพราะโมเดลรุ่นปัจจุบันปิด thinking ไม่ได้ จึงตั้ง effort `low`
 - **Prompt caching**: prompt คงที่ราว 20M จาก 32M ใช้ cache ได้ (อ่าน cache คิด 10% ของราคา) ถ้ายาวถึงขั้นต่ำที่โมเดลกำหนด ตารางด้านล่างจึงให้ทั้งกรณีมีและไม่มี cache
-- **Pilot 100 คน** (200 call, ราว 0.5M token): วัดค่าจริงก่อนรันเต็ม และผลอยู่ใน cache จึงไม่เสียเงินซ้ำตอนรันเต็ม
+- **Pilot เทียบโมเดล**: 100 คน × 3 โมเดล × 2 ถ้อยคำ prompt = 1,200 call ราว 3M token ค่าใช้จ่ายรวมราว $10–15 (ส่วนใหญ่เป็นของ Sonnet) ผลของโมเดลที่ถูกเลือกอยู่ใน cache จึงไม่เสียเงินซ้ำตอนรันเต็ม
 
 | โมเดล | ราคา / 1M token (input / output) | มี cache | ไม่มี cache | Batch API (−50%) |
 |---|---|---:|---:|---:|
@@ -219,13 +245,15 @@ M3 สร้าง persona 3 ชั้นต่อผู้ใช้ 1 คน �
 | D1 | ผู้ใช้ที่ทำ | train + val (12,733 คน) ไม่ทำ test | **ผู้ใช้เลือก 2026-12-15** |
 | D2 | target | ซื้อล่าสุดที่มีราคา | **ผู้ใช้เลือก 2026-12-15** |
 | D3 | Layer 3 | สุ่มผู้ตอบ Twin-2K-500 แล้วแปลงด้วย rule | **ผู้ใช้เลือก 2026-12-15**; rule ของ decision_style และช่วง walk-away ยังรออนุมัติ |
-| D4 | โมเดล LLM | เสนอ **Haiku 5.5** แล้ว pilot 100 คนก่อน ถ้าหลักฐานแย่ค่อยเปลี่ยนเป็น Sonnet 5.5 | รอผู้ใช้ |
+| D4 | โมเดล LLM | เลือกด้วย pilot เทียบ open-weight, Haiku 5.5 และ Sonnet 5.5 กับชุดคำตอบอ้างอิง ตามเกณฑ์ §4.8 | **ผู้ใช้เลือกแนวทาง 2026-12-15**; เกณฑ์ตัวเลขรออนุมัติ |
 | D5 | ผู้ใช้ไม่มีสินค้ามีราคา (31 คน) | ตัดออกพร้อมเหตุผล เพราะ Layer 1 ต้องมี `reference_price` และห้ามเดาราคา; ขัดกับเกณฑ์ "ทุกผู้ใช้ใน train มี persona" สำหรับ 30 คน | รอผู้ใช้ |
 | D6 | ความยาวรีวิว | ไม่เกิน 12,000 ตัวอักษร ตัดรีวิวเก่าก่อน (กระทบ 5.7% ของผู้ใช้) | รอผู้ใช้ |
 | D7 | B1 | ใช้ target, ราคา, Layer 3 และ budget ชุดเดียวกับ grounded ต่างแค่ Layer 2 | รอผู้ใช้ |
 | D8 | OPeRA | ไม่ใช้ เพราะไม่มีข้อที่ตรงกับ trait และมีแค่ ~51 คน; requirement ระบุทั้งสองแหล่ง | รอผู้ใช้ |
 | D9 | dependency | เพิ่ม `anthropic` (pin version) ใน `requirements.txt`; auth ด้วย `ANTHROPIC_API_KEY` ที่ส่งเข้า Docker ด้วย `-e` ไม่เก็บใน repo | รอผู้ใช้ |
 | D10 | cache key | เพิ่ม `params` ใน key (ต่างจาก architecture §4) | รอผู้ใช้, เปิด issue ตอน T02 |
+| D12 | โมเดล open-weight ใน pilot | ระบุ checkpoint เป๊ะ เช่น ตระกูล Qwen หรือ Llama หรือ OLMo (เปิดข้อมูลเทรน) และผู้ให้บริการ API | รอผู้ใช้ |
+| D13 | `llm_client` หลายผู้ให้บริการ | เพิ่ม backend `openai_compatible` (ต่างจาก architecture §4 และ CLAUDE.md) | รอผู้ใช้, เปิด issue ตอน T01 |
 | D11 | concurrency | thread pool 8 (architecture §9 ยังไม่ตัดสินใจเรื่องนี้สำหรับ M5) | รอผู้ใช้ |
 
 ## 10. License และจริยธรรม
