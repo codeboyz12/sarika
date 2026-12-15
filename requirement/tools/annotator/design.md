@@ -102,8 +102,9 @@
 - **รันใน Docker** โดยเปิดเฉพาะเครื่องตัวเอง แล้วเปิด `http://localhost:8765`:
   ```bash
   docker run --rm -p 127.0.0.1:8765:8765 -v "$PWD/src:/app/src" -v "$PWD/run_config.json:/app/run_config.json:ro" \
-    -v "$PWD/data/outputs:/data/outputs" sarika python -m src.annotation.server --config run_config.json
+    -v "$PWD/data/outputs:/data/outputs" sarika python -m src.annotation.server --config run_config.json --host 0.0.0.0
   ```
+  - ใน container ต้องใช้ `--host 0.0.0.0` (ถ้าฟังที่ 127.0.0.1 เบราว์เซอร์บนเครื่องจะต่อไม่ได้) โดย `-p 127.0.0.1:8765:8765` ยังจำกัดให้เปิดได้จากเครื่องนี้เท่านั้น (#51) — รันนอก Docker ค่าเริ่มต้นคือ 127.0.0.1
 - **API**:
   - `GET /api/manifest`
   - `GET /api/item/{i}` คืนรีวิวที่แสดง + คำตอบเดิม
