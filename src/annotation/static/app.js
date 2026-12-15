@@ -1,0 +1,236 @@
+// Annotator UI, phase 1 (annotator design §4). Plain JS, no build step.
+// Evidence comes from selecting text in a review, so every quote is a real substring;
+// start/end are offsets in the review's title or text (`part`), checked again by the server.
+"use strict";
+
+const COLORS = ["#ffe08a", "#ffb3b3", "#b3e5ff", "#c8f0b0"];
+const CONFIDENCE = ["high", "medium", "low"];
+const QUALITY = ["durability", "comfort", "performance", "appearance", "value"];
+const S = { meta: null, index: null, item: null, fields: {}, status: "in_progress",
+            skip: null, seconds: 0, active: 0, timer: null };
+const $ = (id) => document.getElementById(id);
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function note(text, isError) {
+  $("msg").textContent = text;
+  $("msg").className = isError ? "error" : "";
+}
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "PUT",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || String(r.status));
+  return data;
+}
+
+function emptyField() { return { value: "", confidence: null, evidence: [] }; }
+
+// Same rules as store.field_problem: null (no evidence) or value + evidence + confidence.
+function fieldProblem(e) {
+  if (e.value === null) return null;
+  if (!e.value.trim()) return "ยังไม่มี value";
+  if (!e.evidence.length) return "ยังไม่มีหลักฐาน";
+  if (!CONFIDENCE.includes(e.confidence)) return "ยังไม่เลือก confidence";
+  return null;
+}
+
+function missing() {
+  return S.meta.fields.map((f, k) => [k + 1, fieldProblem(S.fields[f])])
+    .filter((x) => x[1]).map(([k, p]) => `${k}: ${p}`);
+}
+
+// ---------- rendering ----------
+function marked(text, rid, part) {
+  const ranges = [];
+  S.meta.fields.forEach((f, k) => S.fields[f].evidence.forEach((e) => {
+    if (e.review_id === rid && (e.part || "text") === part) ranges.push([e.start, e.end, k]);
+  }));
+  const cuts = [...new Set([0, text.length, ...ranges.flatMap((r) => [r[0], r[1]])])].sort((a, b) => a - b);
+  let html = "";
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const a = cuts[i], b = cuts[i + 1];
+    const hit = ranges.find((r) => r[0] <= a && b <= r[1]);
+    const piece = esc(text.slice(a, b));
+    html += hit ? `<mark style="background:${COLORS[hit[2]]}">${piece}</mark>` : piece;
+  }
+  return html;
+}
+
+function renderReviews() {
+  $("reviews").innerHTML = S.item.reviews.map((r) => {
+    const id = esc(r.review_id);
+    return `<article class="review"><div class="meta">${"★".repeat(Math.round(r.rating))} · ` +
+      `${esc(r.category)} · ${esc(r.product)} · <code>${id.slice(0, 8)}</code></div>` +
+      `<h3 data-review="${id}" data-part="title">${marked(r.title, r.review_id, "title")}</h3>` +
+      `<div class="text" data-review="${id}" data-part="text">${marked(r.text, r.review_id, "text")}</div></article>`;
+  }).join("");
+}
+
+function renderCards() {
+  $("cards").innerHTML = S.meta.fields.map((f, k) => {
+    const e = S.fields[f], isNull = e.value === null;
+    const conf = CONFIDENCE.map((c) => `<button data-conf="${c}" class="${e.confidence === c ? "on" : ""}"` +
+      `${isNull ? " disabled" : ""}>${c[0].toUpperCase()}${c.slice(1)}</button>`).join("");
+    const evs = e.evidence.map((v, j) => `<li><code>${esc(v.review_id.slice(0, 8))}</code> ` +
+      `"${esc(v.quote)}" <button data-del="${j}">×</button></li>`).join("");
+    return `<section class="card${k === S.active ? " active" : ""}" data-k="${k}" style="border-color:${COLORS[k]}">` +
+      `<div class="head"><b>${k + 1} · ${f}</b>${conf}` +
+      `<button data-null="1" class="${isNull ? "on" : ""}">ไม่มีหลักฐาน</button></div>` +
+      `<div class="def">${esc(S.meta.definitions[f])}</div>` +
+      `<input class="value" value="${isNull ? "" : esc(e.value)}" ${isNull ? "disabled" : ""}` +
+      ` placeholder="${isNull ? "null" : "value: วลีอังกฤษสั้น ๆ ≤ 10 คำ"}"${f === "quality_priority" ? ' list="qp"' : ""}>` +
+      `<ul>${evs}</ul></section>`;
+  }).join("") + `<datalist id="qp">${QUALITY.map((v) => `<option value="${v}">`).join("")}</datalist>`;
+}
+
+function renderProgress() {
+  const rows = S.meta.items, done = rows.filter((r) => r.complete).length;
+  const pos = rows.findIndex((r) => r.index === S.index);
+  $("progress").textContent = `${pos >= 0 ? pos + 1 : "–"} / ${rows.length} · เสร็จ ${done}`;
+  $("dots").innerHTML = rows.map((r) => `<span data-i="${r.index}" class="${r.status === "skipped" ? "skipped" :
+    r.complete ? "done" : ""}${r.index === S.index ? " current" : ""}" title="${r.index}"></span>`).join("");
+}
+
+function showMissing() {
+  const m = S.index === null ? [] : missing();
+  $("missing").textContent = m.length ? "ยังไม่ครบ — " + m.join(" · ") : "";
+  $("next").classList.toggle("blocked", m.length > 0);
+}
+
+function render() { renderReviews(); renderCards(); renderProgress(); showMissing(); }
+
+function markActive() {
+  document.querySelectorAll(".card").forEach((c) => c.classList.toggle("active", +c.dataset.k === S.active));
+}
+
+// ---------- saving ----------
+function body() {
+  return { status: S.status, skip_reason: S.skip, seconds_spent: Math.round(S.seconds), fields: S.fields };
+}
+
+async function save() {
+  clearTimeout(S.timer); S.timer = null;
+  try {
+    const res = await api(`/api/item/${S.index}`, body());
+    $("saved").textContent = "บันทึกแล้ว " + new Date().toLocaleTimeString();
+    note("");
+    return res;
+  } catch (err) {
+    note("บันทึกไม่สำเร็จ: " + err.message, true);
+    throw err;
+  }
+}
+
+function changed(rerender) {
+  if (S.status === "done" && missing().length) S.status = "in_progress";
+  if (rerender) render(); else showMissing();
+  clearTimeout(S.timer);
+  S.timer = setTimeout(save, 500);  // autosave 0.5 s after the last change
+}
+
+async function flush() { if (S.timer) await save(); }
+
+// ---------- navigation ----------
+async function refreshMeta() { S.meta = await api("/api/manifest"); }
+
+async function open(index) {
+  await flush();
+  if (index === null || index === undefined) return finished();
+  S.item = await api(`/api/item/${index}`);
+  S.index = index;
+  const a = S.item.answer || {};
+  S.fields = {};
+  S.meta.fields.forEach((f) => {
+    const e = (a.fields || {})[f];
+    S.fields[f] = e ? { value: e.value, confidence: e.confidence || null, evidence: e.evidence || [] } : emptyField();
+  });
+  S.status = a.status || "in_progress";
+  S.skip = a.skip_reason || null;
+  S.seconds = a.seconds_spent || 0;
+  S.active = 0;
+  render();
+  $("reviews").scrollTop = 0;
+}
+
+function finished() {
+  S.index = null;
+  $("reviews").innerHTML = '<div class="finished">ทำครบทุกคนแล้ว ✓<br>กดช่องด้านบนเพื่อกลับไปแก้</div>';
+  $("cards").innerHTML = "";
+  renderProgress();
+  showMissing();
+}
+
+async function next() {
+  if (S.index === null) return;
+  const m = missing();
+  if (m.length) return note("ยังไปต่อไม่ได้ — " + m.join(" · "), true);
+  S.status = "done"; S.skip = null;
+  const res = await save();
+  await refreshMeta();
+  await open(res.next);
+}
+
+// ---------- evidence from text selection ----------
+function offsetIn(box, node, off) {
+  const r = document.createRange();
+  r.setStart(box, 0);
+  r.setEnd(node, off);
+  return r.toString().length;
+}
+
+function takeSelection() {
+  const sel = window.getSelection();
+  if (!sel.rangeCount || sel.isCollapsed || S.index === null) return;
+  const range = sel.getRangeAt(0);
+  const boxOf = (n) => (n.nodeType === 3 ? n.parentElement : n).closest("[data-part]");
+  const box = boxOf(range.startContainer);
+  if (!box || box !== boxOf(range.endContainer)) return note("เลือกข้อความภายในหัวข้อหรือเนื้อหาของรีวิวเดียว", true);
+  const review = S.item.reviews.find((r) => r.review_id === box.dataset.review);
+  const full = review[box.dataset.part];
+  let start = offsetIn(box, range.startContainer, range.startOffset);
+  let end = offsetIn(box, range.endContainer, range.endOffset);
+  while (start < end && /\s/.test(full[start])) start++;
+  while (end > start && /\s/.test(full[end - 1])) end--;
+  sel.removeAllRanges();
+  if (start === end) return;
+  const e = S.fields[S.meta.fields[S.active]];
+  if (e.value === null) Object.assign(e, emptyField());  // a quote cancels "no evidence"
+  e.evidence.push({ review_id: review.review_id, part: box.dataset.part, quote: full.slice(start, end), start, end });
+  changed(true);
+}
+
+function toggleNull(k) {
+  const f = S.meta.fields[k];
+  S.fields[f] = S.fields[f].value === null ? emptyField() : { value: null, confidence: "low", evidence: [] };
+}
+
+// ---------- events ----------
+$("reviews").addEventListener("mouseup", takeSelection);
+$("cards").addEventListener("click", (ev) => {
+  const t = ev.target, card = t.closest(".card");
+  if (!card) return;
+  S.active = +card.dataset.k;
+  const e = S.fields[S.meta.fields[S.active]];
+  if (t.dataset.conf) e.confidence = t.dataset.conf;
+  else if (t.dataset.null) toggleNull(S.active);
+  else if (t.dataset.del !== undefined) e.evidence.splice(+t.dataset.del, 1);
+  else return markActive();  // plain click (e.g. into the input): keep focus, no re-render
+  changed(true);
+});
+$("cards").addEventListener("input", (ev) => {
+  if (!ev.target.classList.contains("value")) return;
+  S.fields[S.meta.fields[+ev.target.closest(".card").dataset.k]].value = ev.target.value;
+  changed(false);
+});
+$("dots").addEventListener("click", async (ev) => {
+  if (ev.target.dataset.i !== undefined) { await refreshMeta(); await open(+ev.target.dataset.i); }
+});
+$("next").addEventListener("click", next);
+// A04b adds: skip, previous, keyboard shortcuts, timer, collapsing long reviews, save on close.
+
+refreshMeta().then(() => open(S.meta.next)).catch((err) => note("โหลดไม่สำเร็จ: " + err.message, true));
