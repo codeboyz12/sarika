@@ -74,7 +74,7 @@ docker run --rm -v "$PWD/src:/app/src" sarika python -m pytest src/tests -q
 
 ## T06 — `layer2.py`
 - **ไฟล์**: `src/m3_persona/layer2.py`, `src/tests/test_m3_layer2.py`
-- **ขอบเขต**: `select_reviews(purchases, target, max_chars)`, `build_prompt(reviews, titles) -> (system, user, params)`, `parse_layer2(text, reviews) -> (layer2, stats)`
+- **ขอบเขต**: `select_reviews(purchases, target, max_chars)`, `build_prompt(reviews, titles) -> (system, user, params)`, `parse_layer2(text, reviews) -> (layer2, stats)` และค่าคงที่ `FIELD_DEFINITIONS` ซึ่ง prompt กับ annotator ใช้ร่วมกัน
 - **ทดสอบ**:
   - **รีวิว target ไม่อยู่ใน prompt**
   - ตัดรีวิวเก่าทั้งชิ้นเมื่อเกินความยาว
@@ -124,7 +124,7 @@ docker run --rm -v "$PWD/src:/app/src" sarika python -m pytest src/tests -q
 - **ต้องมีก่อน**: ชุด gold 40 คนจาก annotator และผู้ใช้อนุมัติเกณฑ์ใน design §4.8, D12 และงบประมาณ
 - **ขอบเขต**:
   1. `--dry-run` เพื่อยืนยันจำนวน call
-  2. รัน 100 คน × 3 โมเดล × 2 prompt
+  2. รัน 100 คน (ชุดเดียวกับ `annotation.sample.pilot_sample`) × 3 โมเดล × 2 prompt
   3. ผู้ใช้ให้คะแนนค่าของ field แบบ blind
   4. `pilot_eval` คำนวณผล
 - **รายงานให้ผู้ใช้**:
