@@ -3,22 +3,20 @@
 // start/end are offsets in the review's title or text (`part`), checked again by the server.
 "use strict";
 
-const COLORS = ["#ffe08a", "#ffb3b3", "#b3e5ff", "#c8f0b0"];
+const COLORS = ["#fde68a", "#fbcfe8", "#bfdbfe", "#bbf7d0"];  // highlighter pens: the only colour on screen
 const CONFIDENCE = ["high", "medium", "low"];
 const QUALITY = ["durability", "comfort", "performance", "appearance", "value"];
 const S = { meta: null, index: null, item: null, fields: {}, status: "in_progress",
             skip: null, seconds: 0, active: 0, timer: null };
 const $ = (id) => document.getElementById(id);
-
+const label = (f) => f[0].toUpperCase() + f.slice(1).replace(/_/g, " ");  // preferred_features -> Preferred features
 function esc(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
-
 function note(text, isError) {
   $("msg").textContent = text;
   $("msg").className = isError ? "error" : "";
 }
-
 async function api(path, body) {
   const opt = body === undefined ? {} : { method: "PUT",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
@@ -27,9 +25,7 @@ async function api(path, body) {
   if (!r.ok) throw new Error(data.error || String(r.status));
   return data;
 }
-
 function emptyField() { return { value: "", confidence: null, evidence: [] }; }
-
 // Same rules as store.field_problem: null (no evidence) or value + evidence + confidence.
 function fieldProblem(e) {
   if (e.value === null) return null;
@@ -38,9 +34,8 @@ function fieldProblem(e) {
   if (!CONFIDENCE.includes(e.confidence)) return "ยังไม่เลือก confidence";
   return null;
 }
-
 function missing() {
-  return S.meta.fields.map((f, k) => [k + 1, fieldProblem(S.fields[f])])
+  return S.meta.fields.map((f, k) => [label(f), fieldProblem(S.fields[f])])
     .filter((x) => x[1]).map(([k, p]) => `${k}: ${p}`);
 }
 
@@ -60,34 +55,35 @@ function marked(text, rid, part) {
   }
   return html;
 }
-
 function renderReviews() {
-  $("reviews").innerHTML = S.item.reviews.map((r) => {
-    const id = esc(r.review_id);
-    return `<article class="review"><div class="meta">${"★".repeat(Math.round(r.rating))} · ` +
-      `${esc(r.category)} · ${esc(r.product)} · <code>${id.slice(0, 8)}</code></div>` +
+  $("reviews").innerHTML = S.item.reviews.map((r, n) => {
+    const id = esc(r.review_id), stars = Math.round(r.rating);
+    return `<article class="review"><div class="meta"><span class="num">#${n + 1}</span>` +
+      `<span class="stars"><b>${"★".repeat(stars)}</b>${"☆".repeat(5 - stars)}</span>` +
+      `<span>${esc(r.category.replace(/_/g, " "))}</span><span class="product" title="${esc(r.product)}">${esc(r.product)}</span></div>` +
       `<h3 data-review="${id}" data-part="title">${marked(r.title, r.review_id, "title")}</h3>` +
       `<div class="text" data-review="${id}" data-part="text">${marked(r.text, r.review_id, "text")}</div></article>`;
   }).join("");
 }
-
 function renderCards() {
+  const num = (rid) => S.item.reviews.findIndex((r) => r.review_id === rid) + 1;
   $("cards").innerHTML = S.meta.fields.map((f, k) => {
-    const e = S.fields[f], isNull = e.value === null;
-    const conf = CONFIDENCE.map((c) => `<button data-conf="${c}" class="${e.confidence === c ? "on" : ""}"` +
-      `${isNull ? " disabled" : ""}>${c[0].toUpperCase()}${c.slice(1)}</button>`).join("");
-    const evs = e.evidence.map((v, j) => `<li><code>${esc(v.review_id.slice(0, 8))}</code> ` +
-      `"${esc(v.quote)}" <button data-del="${j}">×</button></li>`).join("");
-    return `<section class="card${k === S.active ? " active" : ""}" data-k="${k}" style="border-color:${COLORS[k]}">` +
-      `<div class="head"><b>${k + 1} · ${f}</b>${conf}` +
-      `<button data-null="1" class="${isNull ? "on" : ""}">ไม่มีหลักฐาน</button></div>` +
+    const e = S.fields[f], isNull = e.value === null, off = isNull ? " disabled" : "";
+    const conf = CONFIDENCE.map((c) => `<button data-conf="${c}" class="${e.confidence === c ? "on" : ""}"${off}>` +
+      `<kbd>${c[0].toUpperCase()}</kbd>${label(c)}</button>`).join("");
+    const evs = e.evidence.map((v, j) => `<li><span class="num">#${num(v.review_id)}</span><q>${esc(v.quote)}</q>` +
+      `<button data-del="${j}" aria-label="ลบหลักฐาน">×</button></li>`).join("");
+    return `<section class="card${k === S.active ? " active" : ""}" data-k="${k}">` +
+      `<div class="head"><span class="swatch" style="background:${COLORS[k]}"></span><kbd>${k + 1}</kbd>` +
+      `<span class="name">${label(f)}</span><span class="key">${f}</span></div>` +
       `<div class="def">${esc(S.meta.definitions[f])}</div>` +
-      `<input class="value" value="${isNull ? "" : esc(e.value)}" ${isNull ? "disabled" : ""}` +
-      ` placeholder="${isNull ? "null" : "value: วลีอังกฤษสั้น ๆ ≤ 10 คำ"}"${f === "quality_priority" ? ' list="qp"' : ""}>` +
-      `<ul>${evs}</ul></section>`;
+      `<div class="controls"><span class="seg">${conf}</span>` +
+      `<button data-null="1" class="${isNull ? "on" : ""}"><kbd>N</kbd>ไม่มีหลักฐาน</button></div>` +
+      `<input class="value" value="${isNull ? "" : esc(e.value)}"${off} placeholder="${isNull ? "null" :
+        "วลีภาษาอังกฤษ ไม่เกิน 10 คำ"}"${f === "quality_priority" ? ' list="qp"' : ""}>` +
+      `<div class="hint">ลากเลือกข้อความในรีวิวเพื่อเพิ่มหลักฐาน</div><ul>${evs}</ul></section>`;
   }).join("") + `<datalist id="qp">${QUALITY.map((v) => `<option value="${v}">`).join("")}</datalist>`;
 }
-
 function renderProgress() {
   const rows = S.meta.items, done = rows.filter((r) => r.complete).length;
   const pos = rows.findIndex((r) => r.index === S.index);
@@ -95,15 +91,12 @@ function renderProgress() {
   $("dots").innerHTML = rows.map((r) => `<span data-i="${r.index}" class="${r.status === "skipped" ? "skipped" :
     r.complete ? "done" : ""}${r.index === S.index ? " current" : ""}" title="${r.index}"></span>`).join("");
 }
-
 function showMissing() {
   const m = S.index === null ? [] : missing();
   $("missing").textContent = m.length ? "ยังไม่ครบ — " + m.join(" · ") : "";
   $("next").classList.toggle("blocked", m.length > 0);
 }
-
 function render() { renderReviews(); renderCards(); renderProgress(); showMissing(); }
-
 function markActive() {
   document.querySelectorAll(".card").forEach((c) => c.classList.toggle("active", +c.dataset.k === S.active));
 }
@@ -112,7 +105,6 @@ function markActive() {
 function body() {
   return { status: S.status, skip_reason: S.skip, seconds_spent: Math.round(S.seconds), fields: S.fields };
 }
-
 async function save() {
   clearTimeout(S.timer); S.timer = null;
   try {
@@ -125,19 +117,16 @@ async function save() {
     throw err;
   }
 }
-
 function changed(rerender) {
   if (S.status === "done" && missing().length) S.status = "in_progress";
   if (rerender) render(); else showMissing();
   clearTimeout(S.timer);
   S.timer = setTimeout(save, 500);  // autosave 0.5 s after the last change
 }
-
 async function flush() { if (S.timer) await save(); }
 
 // ---------- navigation ----------
 async function refreshMeta() { S.meta = await api("/api/manifest"); }
-
 async function open(index) {
   await flush();
   if (index === null || index === undefined) return finished();
@@ -156,7 +145,6 @@ async function open(index) {
   render();
   $("reviews").scrollTop = 0;
 }
-
 function finished() {
   S.index = null;
   $("reviews").innerHTML = '<div class="finished">ทำครบทุกคนแล้ว ✓<br>กดช่องด้านบนเพื่อกลับไปแก้</div>';
@@ -164,7 +152,6 @@ function finished() {
   renderProgress();
   showMissing();
 }
-
 async function next() {
   if (S.index === null) return;
   const m = missing();
@@ -182,7 +169,6 @@ function offsetIn(box, node, off) {
   r.setEnd(node, off);
   return r.toString().length;
 }
-
 function takeSelection() {
   const sel = window.getSelection();
   if (!sel.rangeCount || sel.isCollapsed || S.index === null) return;
@@ -203,7 +189,6 @@ function takeSelection() {
   e.evidence.push({ review_id: review.review_id, part: box.dataset.part, quote: full.slice(start, end), start, end });
   changed(true);
 }
-
 function toggleNull(k) {
   const f = S.meta.fields[k];
   S.fields[f] = S.fields[f].value === null ? emptyField() : { value: null, confidence: "low", evidence: [] };
