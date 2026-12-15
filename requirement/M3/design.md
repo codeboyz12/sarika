@@ -90,6 +90,7 @@ M3 สร้าง persona 3 ชั้นต่อผู้ใช้ 1 คน �
   - รีวิวของผู้ใช้ทั้งหมด **ยกเว้นรีวิวของ target** เรียงจากใหม่ไปเก่า
   - ถ้ายาวเกิน `max_review_chars` ตัดรีวิวเก่าออกทั้งชิ้น ไม่ตัดกลางรีวิว
   - แต่ละรีวิวแสดง `review_id`, หมวด, ชื่อสินค้า (จาก M2 ถ้ามี), rating, title, text
+  - ข้อความรีวิวถอด HTML entity และเปลี่ยนแท็ก `<br>`/`<br />` เป็นขึ้นบรรทัดใหม่ (8.8% ของรีวิวมีแท็กนี้, #56) ข้อความอื่นในวงเล็บแหลมคงไว้ — LLM, ตัวตรวจ quote และ annotator เห็นข้อความเดียวกัน
 - **Output** (structured output ด้วย JSON schema) แต่ละ field ต่อไปนี้: `preferred_features`, `dislikes`, `typical_use_case`, `quality_priority`
   ```json
   {"value": "lightweight, long battery" | null,
