@@ -6,6 +6,7 @@ FIELD_DEFINITIONS is codebook v1; the annotator tool shows the same text to the 
 """
 import html
 import json
+import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 CODEBOOK_VERSION = "v1"
@@ -43,12 +44,20 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": list(FIEL
           "properties": {f: _FIELD_SCHEMA for f in FIELDS}}
 
 
+_BR = re.compile(r"<br\s*/?>", re.IGNORECASE)  # 8.8% of reviews contain literal <br /> (issue #56)
+
+
+def _clean(raw: str) -> str:
+    """HTML entities decoded and <br> tags turned into line breaks; other text in <...> is kept."""
+    return _BR.sub("\n", html.unescape(raw))
+
+
 def _shown(purchase: Mapping[str, Any]) -> Dict[str, Any]:
-    """The review as the LLM and the annotator see it (HTML entities decoded)."""
+    """The review as the LLM and the annotator see it (see _clean)."""
     return {"review_id": purchase["review_id"], "parent_asin": purchase["parent_asin"],
             "category": purchase["category"], "rating": purchase["rating"],
             "timestamp": purchase["timestamp"],
-            "title": html.unescape(purchase["title"]), "text": html.unescape(purchase["text"])}
+            "title": _clean(purchase["title"]), "text": _clean(purchase["text"])}
 
 
 def select_reviews(purchases: List[Mapping[str, Any]], target: Mapping[str, Any],
