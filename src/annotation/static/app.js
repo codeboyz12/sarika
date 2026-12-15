@@ -7,7 +7,9 @@ const COLORS = ["#fde68a", "#fbcfe8", "#bfdbfe", "#bbf7d0"];  // highlighter pen
 const CONFIDENCE = ["high", "medium", "low"];
 const QUALITY = ["durability", "comfort", "performance", "appearance", "value"];
 const S = { meta: null, index: null, item: null, fields: {}, status: "in_progress",
-            skip: null, seconds: 0, active: 0, timer: null };
+            skip: null, seconds: 0, savedSeconds: 0, active: 0, timer: null, expanded: new Set(), lastInput: Date.now() };
+const LONG = 600;  // review text longer than this starts collapsed
+const IDLE_MS = 2 * 60 * 1000;  // the timer stops after 2 minutes without input
 const $ = (id) => document.getElementById(id);
 const label = (f) => f[0].toUpperCase() + f.slice(1).replace(/_/g, " ");  // preferred_features -> Preferred features
 function esc(s) {
@@ -17,8 +19,8 @@ function note(text, isError) {
   $("msg").textContent = text;
   $("msg").className = isError ? "error" : "";
 }
-async function api(path, body) {
-  const opt = body === undefined ? {} : { method: "PUT",
+async function api(path, body, keepalive) {
+  const opt = body === undefined ? {} : { method: "PUT", keepalive: !!keepalive,
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const r = await fetch(path, opt);
   const data = await r.json();
@@ -58,11 +60,16 @@ function marked(text, rid, part) {
 function renderReviews() {
   $("reviews").innerHTML = S.item.reviews.map((r, n) => {
     const id = esc(r.review_id), stars = Math.round(r.rating);
+    // Long text is clipped with CSS, not cut, so selection offsets stay the same.
+    const folded = r.text.length > LONG && !S.expanded.has(r.review_id);
     return `<article class="review"><div class="meta"><span class="num">#${n + 1}</span>` +
       `<span class="stars"><b>${"★".repeat(stars)}</b>${"☆".repeat(5 - stars)}</span>` +
       `<span>${esc(r.category.replace(/_/g, " "))}</span><span class="product" title="${esc(r.product)}">${esc(r.product)}</span></div>` +
       `<h3 data-review="${id}" data-part="title">${marked(r.title, r.review_id, "title")}</h3>` +
-      `<div class="text" data-review="${id}" data-part="text">${marked(r.text, r.review_id, "text")}</div></article>`;
+      `<div class="text" data-review="${id}" data-part="text"${folded ? ' style="max-height:120px;overflow:hidden"' : ""}>` +
+      `${marked(r.text, r.review_id, "text")}</div>` +
+      (folded ? `<button data-expand="${id}" style="margin-top:8px">แสดงทั้งหมด · ${r.text.length} ตัวอักษร</button>` : "") +
+      "</article>";
   }).join("");
 }
 function renderCards() {
@@ -84,16 +91,17 @@ function renderCards() {
       `<div class="hint">ลากเลือกข้อความในรีวิวเพื่อเพิ่มหลักฐาน</div><ul>${evs}</ul></section>`;
   }).join("") + `<datalist id="qp">${QUALITY.map((v) => `<option value="${v}">`).join("")}</datalist>`;
 }
-function renderProgress() {
+function renderProgress(textOnly) {
   const rows = S.meta.items, done = rows.filter((r) => r.complete).length;
   const pos = rows.findIndex((r) => r.index === S.index);
-  $("progress").textContent = `${pos >= 0 ? pos + 1 : "–"} / ${rows.length} · เสร็จ ${done}`;
-  $("dots").innerHTML = rows.map((r) => `<span data-i="${r.index}" class="${r.status === "skipped" ? "skipped" :
+  const t = Math.round(S.seconds), clock = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  $("progress").textContent = `${pos >= 0 ? pos + 1 : "–"} / ${rows.length} · เสร็จ ${done}` + (S.index === null ? "" : ` · ${clock}`);
+  if (!textOnly) $("dots").innerHTML = rows.map((r) => `<span data-i="${r.index}" class="${r.status === "skipped" ? "skipped" :
     r.complete ? "done" : ""}${r.index === S.index ? " current" : ""}" title="${r.index}"></span>`).join("");
 }
 function showMissing() {
   const m = S.index === null ? [] : missing();
-  $("missing").textContent = m.length ? "ยังไม่ครบ — " + m.join(" · ") : "";
+  $("missing").textContent = S.index !== null && S.status === "skipped" ? "ข้ามแล้ว — " + S.skip : m.length ? "ยังไม่ครบ — " + m.join(" · ") : "";
   $("next").classList.toggle("blocked", m.length > 0);
 }
 function render() { renderReviews(); renderCards(); renderProgress(); showMissing(); }
@@ -109,6 +117,7 @@ async function save() {
   clearTimeout(S.timer); S.timer = null;
   try {
     const res = await api(`/api/item/${S.index}`, body());
+    S.savedSeconds = S.seconds;
     $("saved").textContent = "บันทึกแล้ว " + new Date().toLocaleTimeString();
     note("");
     return res;
@@ -123,7 +132,8 @@ function changed(rerender) {
   clearTimeout(S.timer);
   S.timer = setTimeout(save, 500);  // autosave 0.5 s after the last change
 }
-async function flush() { if (S.timer) await save(); }
+// Save pending edits, and the time spent even when nothing else changed.
+async function flush() { if (S.timer || (S.index !== null && S.seconds !== S.savedSeconds)) await save(); }
 
 // ---------- navigation ----------
 async function refreshMeta() { S.meta = await api("/api/manifest"); }
@@ -140,8 +150,9 @@ async function open(index) {
   });
   S.status = a.status || "in_progress";
   S.skip = a.skip_reason || null;
-  S.seconds = a.seconds_spent || 0;
+  S.seconds = S.savedSeconds = a.seconds_spent || 0;
   S.active = 0;
+  S.expanded = new Set();
   render();
   $("reviews").scrollTop = 0;
 }
@@ -160,6 +171,20 @@ async function next() {
   const res = await save();
   await refreshMeta();
   await open(res.next);
+}
+async function skip() {
+  if (S.index === null) return;
+  const reason = window.prompt("เหตุผลที่ข้ามคนนี้ (เช่น รีวิวไม่ใช่ภาษาอังกฤษ)");
+  if (!reason || !reason.trim()) return;
+  S.status = "skipped"; S.skip = reason.trim();
+  const res = await save();
+  await refreshMeta();  // a skipped item brings in a reserve user at the end
+  await open(res.next);
+}
+async function prev() {
+  const rows = S.meta.items, pos = rows.findIndex((r) => r.index === S.index);
+  const target = pos > 0 ? rows[pos - 1] : (pos < 0 ? rows[rows.length - 1] : null);
+  if (target) { await refreshMeta(); await open(target.index); }
 }
 
 // ---------- evidence from text selection ----------
@@ -216,6 +241,55 @@ $("dots").addEventListener("click", async (ev) => {
   if (ev.target.dataset.i !== undefined) { await refreshMeta(); await open(+ev.target.dataset.i); }
 });
 $("next").addEventListener("click", next);
-// A04b adds: skip, previous, keyboard shortcuts, timer, collapsing long reviews, save on close.
+for (const [id, text, handler] of [["prev", "ก่อนหน้า", prev], ["skip", "ข้าม", skip]]) {
+  const b = document.createElement("button");
+  b.id = id; b.textContent = text; b.addEventListener("click", handler);
+  $("next").before(b);
+}
+$("reviews").addEventListener("click", (ev) => {
+  const id = ev.target.dataset.expand;
+  if (id) { S.expanded.add(id); renderReviews(); }
+});
+
+// Shortcuts (design §4): 1–4 field, H/M/L confidence, N no evidence, Enter type value,
+// Ctrl/Cmd+Enter next (works while typing), Esc leaves the value box.
+document.addEventListener("keydown", (ev) => {
+  if (S.index === null) return;
+  const typing = ev.target.tagName === "INPUT";
+  if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); return next(); }
+  if (ev.key === "Escape" && typing) return ev.target.blur();
+  if (typing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const key = ev.key.toLowerCase(), e = S.fields[S.meta.fields[S.active]];
+  if ("1234".includes(key) && key.length === 1) {
+    S.active = +key - 1;
+    markActive();
+    document.querySelector(".card.active").scrollIntoView({ block: "nearest" });
+  } else if ("hml".includes(key) && key.length === 1) {
+    if (e.value === null) return;
+    e.confidence = CONFIDENCE["hml".indexOf(key)];
+    changed(true);
+  } else if (key === "n") {
+    toggleNull(S.active);
+    changed(true);
+  } else if (key === "enter") {
+    const input = document.querySelector(".card.active input");
+    if (input && !input.disabled) { ev.preventDefault(); input.focus(); }
+  }
+});
+
+// Timer: counts only while this tab is visible and there was input in the last 2 minutes.
+for (const type of ["keydown", "mousemove", "mousedown", "wheel"]) {
+  document.addEventListener(type, () => { S.lastInput = Date.now(); }, { passive: true });
+}
+setInterval(() => {
+  if (S.index === null || document.hidden || Date.now() - S.lastInput > IDLE_MS) return;
+  S.seconds += 1;
+  renderProgress(true);
+}, 1000);
+window.addEventListener("beforeunload", () => {
+  if (S.index !== null && (S.timer || S.seconds !== S.savedSeconds)) {
+    api(`/api/item/${S.index}`, body(), true).catch(() => {});
+  }
+});
 
 refreshMeta().then(() => open(S.meta.next)).catch((err) => note("โหลดไม่สำเร็จ: " + err.message, true));
