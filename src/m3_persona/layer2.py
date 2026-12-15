@@ -22,7 +22,7 @@ CONFIDENCE = ("high", "medium", "low")
 RULES = """Rules:
 - value: short English keywords separated by "; ", one per distinct preference (products may differ), e.g. "battery life; soft fabric; easy setup". For quality_priority use exactly one of: durability, comfort, performance, appearance, value. Use null when no review supports the field directly.
 - evidence: one or more items, each with the review_id and a quote copied word for word from that review's title or text.
-- confidence: "high" = clear evidence in 2 or more reviews; "medium" = clear evidence in 1 review; "low" = only implied.
+- confidence: "high" = clear evidence in 2 or more reviews; "medium" = clear evidence in 1 review; "low" = only implied. Count reviews, not quotes. When value lists several preferences, rate the best-supported one.
 - If value is null, use confidence "low" and an empty evidence list. Never guess."""
 INTROS = (  # two wordings with the same meaning, for the prompt-stability check (design §4.8)
     "You build a buyer profile from a shopper's own product reviews.",
