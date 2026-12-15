@@ -7,7 +7,7 @@ import gzip
 import json
 import tarfile
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Set, Tuple
 
 from src.m2_factsheet.amazon import Field
 from src.m2_factsheet.normalize import UNITS, clean_value
@@ -78,7 +78,7 @@ def abo_fields(listing: Dict[str, Any], via_child: bool) -> List[Field]:
     """Fields of one listing, in a fixed order.
 
     via_child=True means the listing is one variant of our item, so facts that differ
-    between variants (color, dimensions) are left out.
+    between variants (color, dimensions, weight) are left out: only material is kept.
     """
     fields: List[Optional[Field]] = []
     for name in ("material", "color"):
@@ -86,5 +86,45 @@ def abo_fields(listing: Dict[str, Any], via_child: bool) -> List[Field]:
         fields.append(Field(name, text, SOURCE) if text else None)
     fields.append(_dimensions(listing.get("item_dimensions")))
     fields.append(_weight(listing.get("item_weight")))
-    variant_only = ("color", "item_dimensions") if via_child else ()
+    variant_only = ("color", "item_dimensions", "item_weight") if via_child else ()
     return [f for f in fields if f is not None and f.name not in variant_only]
+
+
+def _preferred(new: Dict[str, Any], current: Optional[Dict[str, Any]]) -> bool:
+    """ABO can list one item_id more than once (one per marketplace).
+
+    Keep the amazon.com listing, because our metadata comes from amazon.com;
+    otherwise keep the first one read.
+    """
+    return current is None or (
+        new.get("domain_name") == "amazon.com" and current.get("domain_name") != "amazon.com"
+    )
+
+
+def match_abo(
+    scope: Set[str], children: Mapping[str, Set[str]], listings: Iterable[Dict[str, Any]]
+) -> Dict[str, Tuple[Dict[str, Any], bool]]:
+    """parent_asin -> (listing, via_child) for every item that has an ABO listing.
+
+    scope:    parent_asins to match (one category)
+    children: parent_asin -> asins that users in M1 actually bought
+    A listing of the parent itself is used first. Otherwise the child asins are
+    tried in sorted order, so the result does not depend on input order.
+    Only listings that could match are kept in memory.
+    """
+    wanted = set(scope) | {c for parent in scope for c in children.get(parent, ())}
+    by_id: Dict[str, Dict[str, Any]] = {}
+    for listing in listings:
+        item_id = listing.get("item_id")
+        if item_id in wanted and _preferred(listing, by_id.get(item_id)):
+            by_id[item_id] = listing
+
+    matches: Dict[str, Tuple[Dict[str, Any], bool]] = {}
+    for parent in sorted(scope):
+        if parent in by_id:
+            matches[parent] = (by_id[parent], False)
+            continue
+        child = next((c for c in sorted(children.get(parent, ())) if c in by_id), None)
+        if child is not None:
+            matches[parent] = (by_id[child], True)
+    return matches

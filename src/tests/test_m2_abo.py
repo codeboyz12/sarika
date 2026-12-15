@@ -5,7 +5,7 @@ import tarfile
 
 import pytest
 
-from src.m2_factsheet.abo import SOURCE, abo_fields, english_text, iter_listings
+from src.m2_factsheet.abo import SOURCE, abo_fields, english_text, iter_listings, match_abo
 from src.m2_factsheet.amazon import Field
 
 
@@ -36,7 +36,7 @@ def test_all_fields_in_fixed_order():
 
 
 def test_child_match_leaves_out_variant_facts():
-    assert [f.name for f in abo_fields(LISTING, via_child=True)] == ["material", "item_weight"]
+    assert [f.name for f in abo_fields(LISTING, via_child=True)] == ["material"]
 
 
 def test_listing_without_usable_data():
@@ -113,3 +113,52 @@ def test_iter_listings_reads_only_metadata_files(tmp_path):
              gzip.compress((json.dumps(LISTING, ensure_ascii=False) + "\n").encode()))
 
     assert [listing["item_id"] for listing in iter_listings(path)] == ["A", "B", "B1"]
+
+
+# --- matching ---
+
+def _listing(item_id, domain="amazon.in", **extra):
+    return {"item_id": item_id, "domain_name": domain, **extra}
+
+
+def _ids(matches):
+    return {parent: (listing["item_id"], via_child) for parent, (listing, via_child) in matches.items()}
+
+
+def test_parent_listing_is_used_before_a_child():
+    matches = match_abo({"P"}, {"P": {"C"}}, [_listing("C"), _listing("P")])
+    assert _ids(matches) == {"P": ("P", False)}
+
+
+def test_child_listing_is_used_when_the_parent_has_none():
+    matches = match_abo({"P", "Q"}, {"P": {"C"}, "Q": {"X"}}, [_listing("C")])
+    assert _ids(matches) == {"P": ("C", True)}  # Q has no listing at all
+
+
+def test_child_choice_does_not_depend_on_input_order():
+    listings = [_listing("C3"), _listing("C1"), _listing("C2")]
+    first = match_abo({"P"}, {"P": {"C2", "C3", "C1"}}, listings)
+    second = match_abo({"P"}, {"P": {"C1", "C3", "C2"}}, list(reversed(listings)))
+    assert _ids(first) == _ids(second) == {"P": ("C1", True)}
+
+
+def test_listing_of_another_item_is_not_used():
+    matches = match_abo({"P"}, {"Q": {"C"}}, [_listing("C"), _listing("Q")])
+    assert matches == {}
+
+
+@pytest.mark.parametrize("order", [0, 1])
+def test_duplicate_item_id_keeps_the_amazon_com_listing(order):
+    listings = [_listing("P", "amazon.de", tag="de"), _listing("P", "amazon.com", tag="com")]
+    listings = listings if order == 0 else list(reversed(listings))
+    assert match_abo({"P"}, {}, listings)["P"][0]["tag"] == "com"
+
+
+def test_duplicate_item_id_without_amazon_com_keeps_the_first():
+    listings = [_listing("P", "amazon.de", tag="first"), _listing("P", "amazon.in", tag="second")]
+    assert match_abo({"P"}, {}, listings)["P"][0]["tag"] == "first"
+
+
+def test_empty_inputs():
+    assert match_abo(set(), {}, [_listing("P")]) == {}
+    assert match_abo({"P"}, {}, []) == {}
