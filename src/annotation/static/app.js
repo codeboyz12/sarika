@@ -7,7 +7,8 @@ const COLORS = ["#fde68a", "#fbcfe8", "#bfdbfe", "#bbf7d0"];  // highlighter pen
 const CONFIDENCE = ["high", "medium", "low"];
 const QUALITY = ["durability", "comfort", "performance", "appearance", "value"];
 const S = { meta: null, index: null, item: null, fields: {}, status: "in_progress",
-            skip: null, seconds: 0, savedSeconds: 0, active: 0, timer: null, expanded: new Set(), lastInput: Date.now() };
+            skip: null, seconds: 0, savedSeconds: 0, active: 0, timer: null, expanded: new Set(), lastInput: Date.now(),
+            terms: [], term: null };
 const LONG = 600;  // review text longer than this starts collapsed
 const IDLE_MS = 2 * 60 * 1000;  // the timer stops after 2 minutes without input
 const $ = (id) => document.getElementById(id);
@@ -47,18 +48,59 @@ function marked(text, rid, part) {
   S.meta.fields.forEach((f, k) => S.fields[f].evidence.forEach((e) => {
     if (e.review_id === rid && (e.part || "text") === part) ranges.push([e.start, e.end, k]);
   }));
-  const cuts = [...new Set([0, text.length, ...ranges.flatMap((r) => [r[0], r[1]])])].sort((a, b) => a - b);
+  const under = S.term ? [...text.matchAll(termRegex(S.term))].map((m) => [m.index, m.index + m[0].length]) : [];
+  const cuts = [...new Set([0, text.length, ...ranges.concat(under).flatMap((r) => [r[0], r[1]])])].sort((a, b) => a - b);
   let html = "";
   for (let i = 0; i + 1 < cuts.length; i++) {
     const a = cuts[i], b = cuts[i + 1];
     const hit = ranges.find((r) => r[0] <= a && b <= r[1]);
-    const piece = esc(text.slice(a, b));
+    let piece = esc(text.slice(a, b));
+    if (under.some((r) => r[0] <= a && b <= r[1])) piece = `<u class="term">${piece}</u>`;
     html += hit ? `<mark style="background:${COLORS[hit[2]]}">${piece}</mark>` : piece;
   }
   return html;
 }
+// ---------- repeated terms: a reading aid, not a suggestion of field values ----------
+// Words or two-word terms found in 2+ reviews of this user, counted per review. Generic words are skipped.
+const STOP = new Set(("a about after again all also am an and any are as at be because been before being both but by " +
+  "can could did do does doing down each for from had has have having he her here him his how i if in into is it its " +
+  "just me more most my no nor not now of off on once only or other our out over own same she should so some such " +
+  "than that the their them then there these they this those through to too under up very was we were what when " +
+  "where which while who why will with would you your amazon bought buy get got great good love loved nice product " +
+  "products item items one use used using work works worked well really like much even still make made little lot " +
+  "bit time thing things way went go going sure want wanted put look looking looks many happy recommend purchase " +
+  "purchased need needed think know see try tried first new back ever every since though say right ordered " +
+  "don't it's i'm i've can't didn't doesn't").split(" "));
+function repeatedTerms(reviews) {
+  const where = new Map();  // term -> set of review ids
+  for (const r of reviews) {
+    const found = new Set();
+    for (const part of `${r.title}\n${r.text}`.toLowerCase().split(/[.!?;:,()\n]+/)) {
+      const words = (part.match(/[a-z][a-z'-]*[a-z]/g) || []).map((w) => (w.length < 3 || STOP.has(w) ? null : w));
+      words.forEach((w, i) => {
+        if (!w) return;
+        found.add(w);
+        if (words[i + 1]) found.add(`${w} ${words[i + 1]}`);
+      });
+    }
+    found.forEach((t) => where.set(t, (where.get(t) || new Set()).add(r.review_id)));
+  }
+  const list = [...where].filter(([, ids]) => ids.size >= 2).map(([t, ids]) => [t, ids.size]);
+  const pairs = list.filter(([t]) => t.includes(" "));  // hide a word already shown inside a pair with the same count
+  return list.filter(([t, n]) => t.includes(" ") || !pairs.some(([p, m]) => m === n && p.split(" ").includes(t)))
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 20);
+}
+function termRegex(term) {  // letters, ' and - only, so no escaping needed; words may be split by any non-letters
+  return new RegExp(`\\b${term.split(" ").join("[^a-z]+")}\\b`, "gi");
+}
+function renderTerms() {
+  if (!S.terms.length) return "";
+  return `<div id="terms"><span>พบในหลายรีวิว</span>` + S.terms.map(([t, n]) =>
+    `<button data-term="${esc(t)}" class="${S.term === t ? "on" : ""}">${esc(t)}<span class="num">${n}</span></button>`).join("") +
+    "</div>";
+}
 function renderReviews() {
-  $("reviews").innerHTML = S.item.reviews.map((r, n) => {
+  $("reviews").innerHTML = renderTerms() + S.item.reviews.map((r, n) => {
     const id = esc(r.review_id), stars = Math.round(r.rating);
     // Long text is clipped with CSS, not cut, so selection offsets stay the same.
     const folded = r.text.length > LONG && !S.expanded.has(r.review_id);
@@ -153,6 +195,8 @@ async function open(index) {
   S.seconds = S.savedSeconds = a.seconds_spent || 0;
   S.active = 0;
   S.expanded = new Set();
+  S.terms = repeatedTerms(S.item.reviews);
+  S.term = null;
   render();
   $("reviews").scrollTop = 0;
 }
@@ -250,8 +294,14 @@ for (const [id, text, handler] of [["prev", "ก่อนหน้า", prev], [
   $("next").before(b);
 }
 $("reviews").addEventListener("click", (ev) => {
-  const id = ev.target.dataset.expand;
+  const id = ev.target.dataset.expand, chip = ev.target.closest("[data-term]");
   if (id) { S.expanded.add(id); renderReviews(); }
+  if (!chip) return;
+  S.term = S.term === chip.dataset.term ? null : chip.dataset.term;  // click again to clear
+  if (S.term) S.item.reviews.forEach((r) => { if (termRegex(S.term).test(r.text)) S.expanded.add(r.review_id); });
+  renderReviews();
+  const first = document.querySelector("u.term");
+  if (first) first.scrollIntoView({ block: "center" });
 });
 
 // Shortcuts (design §4): 1–4 field, H/M/L confidence, N no evidence, Enter type value,
