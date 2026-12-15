@@ -52,7 +52,7 @@ M2 **ไม่เรียก LLM**: ทุกค่าคัดลอกหร�
 Extract  ต่อหมวด: stream metadata → เก็บเฉพาะ parent_asin ใน scope (ตัด images/videos)
          → {outputs}/m2/extract_m1v{n}/{category}.jsonl.gz
 Build    ต่อสินค้า: Amazon fields → + ABO (Home_and_Kitchen) → ตัดชื่อซ้ำ → กำหนด field_id
-Filter   ไม่มี metadata หรือ field < min_fields → ตัดออกพร้อมเหตุผล
+Filter   ไม่มี metadata, ไม่มี title หรือ field < min_fields → ตัดออกพร้อมเหตุผล
 เขียนลง v{n}.tmp/ → validate → m2.done → rename เป็น v{n}/ (แบบเดียวกับ M1)
 ```
 
@@ -71,6 +71,12 @@ Filter   ไม่มี metadata หรือ field < min_fields → ตัด�
 - `store` ไม่ถูกเปลี่ยนชื่อเป็น `brand` เพราะร้านค้าไม่ใช่แบรนด์เสมอไป
 - **ไม่เดาค่าที่หายไป**: ไม่มีราคา = ไม่มี field `price`
 - แยก `value`/`unit` เฉพาะรูปแบบ "ตัวเลข + หน่วย" ที่ชัดเจน (`1.2 pounds`) นอกนั้นเก็บข้อความเดิม และ **ไม่ใส่ key `unit`** เมื่อไม่มีหน่วย (เกณฑ์ห้ามมี null)
+
+**ทำความสะอาดค่า** (`normalize.clean_value`, #34) ใช้กับทุกแหล่ง:
+- ตัดอักขระที่มองไม่เห็น (เช่น U+200E, U+FEFF) และแปลง HTML entity (`&amp;` → `&`)
+- ลบเฉพาะ HTML tag ที่อยู่ในรายการชื่อ tag (เช่น `<b>`, `<br>`, `<p>`) ไม่ลบทุกอย่างใน `< >` เพราะข้อมูลจริงมีข้อความอย่าง `<1> A variety of colors`, `<3W`
+- ค่าที่หมายถึง "ไม่มีข้อมูล" อย่างชัดเจน (`EMPTY_WORDS` เช่น `Unknown`, `None`, `N/A`) = ค่าว่าง จึงไม่สร้าง field; `No` ยังเก็บไว้เพราะเป็นคำตอบจริง
+- ช่องว่างซ้อนรวมเป็นช่องเดียว; ค่าที่เหลือว่าง → ไม่สร้าง field
 
 ### 4.3 ABO (Home_and_Kitchen)
 - จับคู่ `item_id` กับ `parent_asin` ก่อน ถ้าไม่พบใช้ `asin` ที่ผู้ใช้ซื้อจริงใน M1 (มีหลายตัวเลือก → เรียงแล้วเลือกตัวแรก)
@@ -97,7 +103,12 @@ Filter   ไม่มี metadata หรือ field < min_fields → ตัด�
 {"items": [{"asin": "B08HDVZR4S", "category": "Clothing", "field_count": 17, "has_price": true}]}
 ```
 `completeness_report.json`: config, git commit, M1 version, จำนวนผ่าน/ตัด/มีราคาต่อหมวด, สถิติ field count, ผลจับคู่ `abo`, `icecat: {"status": "excluded", "reason": "license"}`, จำนวนค่าที่ขัดกัน และ
-`excluded: [{"asin", "category", "reason", "field_count"}]` โดย reason คือ `no_metadata` หรือ `too_few_fields`
+`excluded: [{"asin", "category", "reason", "field_count"}]` โดย reason คือ `no_metadata`, `no_title` (มี metadata แต่ title ว่างหลังทำความสะอาด, #32) หรือ `too_few_fields`
+
+key เพิ่มเติมเพื่อให้ตรวจที่มาของตัวเลขได้จากไฟล์เดียว (#35):
+- `abo` มี `enriched` (สินค้าที่ได้ field จาก ABO อย่างน้อย 1 รายการ) และ `enriched_rate` นอกจาก matched/total/rate เพราะสินค้าที่จับคู่ได้ราวครึ่งหนึ่งไม่มี field ที่ใช้ได้
+- `totals`: ผลรวมทุกหมวด
+- `extract`: สถิติจาก extract (T01) ต่อหมวด เช่น จำนวนที่พบ ไม่พบ และ `parent_asin` ซ้ำ
 
 ### ข้อตกลงกับโมดูลถัดไป
 - **M3/M4 ต้องเลือกเฉพาะสินค้าที่ `has_price = true`** เป็น target และของในชั้น เพราะต้องใช้ `reference_price` และเทียบราคา
