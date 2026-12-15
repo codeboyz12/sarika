@@ -248,13 +248,13 @@ M3 สร้าง persona 3 ชั้นต่อผู้ใช้ 1 คน �
 | D4 | โมเดล LLM | เลือกด้วย pilot เทียบ open-weight, Haiku 5.5 และ Sonnet 5.5 กับชุดคำตอบอ้างอิง ตามเกณฑ์ §4.8 | **ผู้ใช้เลือกแนวทาง 2026-12-15**; เกณฑ์ตัวเลขรออนุมัติ |
 | D5 | ผู้ใช้ไม่มีสินค้ามีราคา (31 คน) | ตัดออกพร้อมเหตุผล เพราะ Layer 1 ต้องมี `reference_price` และห้ามเดาราคา; ขัดกับเกณฑ์ "ทุกผู้ใช้ใน train มี persona" สำหรับ 30 คน | **ผู้ใช้อนุมัติ 2026-12-15** |
 | D6 | ความยาวรีวิว | ไม่เกิน 12,000 ตัวอักษร ตัดรีวิวเก่าก่อน (กระทบ 5.7% ของผู้ใช้) | **ผู้ใช้อนุมัติ 2026-12-15** |
-| D7 | B1 | ใช้ target, ราคา, Layer 3 และ budget ชุดเดียวกับ grounded ต่างแค่ Layer 2 | รอผู้ใช้ |
-| D8 | OPeRA | ไม่ใช้ เพราะไม่มีข้อที่ตรงกับ trait และมีแค่ ~51 คน; requirement ระบุทั้งสองแหล่ง | รอผู้ใช้ |
-| D9 | dependency | เพิ่ม `anthropic` (pin version) ใน `requirements.txt`; auth ด้วย `ANTHROPIC_API_KEY` ที่ส่งเข้า Docker ด้วย `-e` ไม่เก็บใน repo | รอผู้ใช้ |
-| D10 | cache key | เพิ่ม `params` ใน key (ต่างจาก architecture §4) | รอผู้ใช้, เปิด issue ตอน T02 |
+| D7 | B1 | ใช้ target, ราคา, Layer 3 และ budget ชุดเดียวกับ grounded ต่างแค่ Layer 2 | **ผู้ใช้อนุมัติ 2026-12-15** |
+| D8 | OPeRA | ไม่ใช้ เพราะไม่มีข้อที่ตรงกับ trait และมีแค่ ~51 คน; requirement ระบุทั้งสองแหล่ง | **ผู้ใช้อนุมัติ 2026-12-15** |
+| D9 | dependency | เพิ่ม `anthropic` (pin version) ใน `requirements.txt`; auth ด้วย `ANTHROPIC_API_KEY` ที่ส่งเข้า Docker ด้วย `-e` ไม่เก็บใน repo | **ผู้ใช้อนุมัติ 2026-12-15** |
+| D10 | cache key | เพิ่ม `params` ใน key (ต่างจาก architecture §4) | **ผู้ใช้อนุมัติ 2026-12-15**; เปิด issue ตอน T02 |
 | D12 | โมเดล open-weight ใน pilot | ระบุ checkpoint เป๊ะ เช่น ตระกูล Qwen หรือ Llama หรือ OLMo (เปิดข้อมูลเทรน) และผู้ให้บริการ API | รอผู้ใช้ |
-| D13 | `llm_client` หลายผู้ให้บริการ | เพิ่ม backend `openai_compatible` (ต่างจาก architecture §4 และ CLAUDE.md) | รอผู้ใช้, เปิด issue ตอน T01 |
-| D11 | concurrency | thread pool 8 (architecture §9 ยังไม่ตัดสินใจเรื่องนี้สำหรับ M5) | รอผู้ใช้ |
+| D13 | `llm_client` หลายผู้ให้บริการ | เพิ่ม backend `openai_compatible` (ต่างจาก architecture §4 และ CLAUDE.md) | **ผู้ใช้อนุมัติ 2026-12-15**; เปิด issue ตอน T01 |
+| D11 | concurrency | thread pool 8 (architecture §9 ยังไม่ตัดสินใจเรื่องนี้สำหรับ M5) | **ผู้ใช้อนุมัติ 2026-12-15** |
 
 ## 10. License และจริยธรรม
 - Twin-2K-500 เป็น CC BY 4.0 ต้องอ้างอิง Toubia et al. (2025) เมื่อเผยแพร่
