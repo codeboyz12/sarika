@@ -1,0 +1,130 @@
+"""Layer 2: select reviews, build the prompt, check evidence (design.md §4.3). Pure functions.
+
+The LLM is never trusted on evidence: every quote must be found in the review it cites,
+otherwise it is dropped, and a field left without evidence becomes value=None, confidence="low".
+FIELD_DEFINITIONS is codebook v1; the annotator tool shows the same text to the human annotator.
+"""
+import html
+import json
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+CODEBOOK_VERSION = "v1"
+FIELDS = ("preferred_features", "dislikes", "typical_use_case", "quality_priority")
+FIELD_DEFINITIONS = {
+    "preferred_features": "Product attributes the user praises or looks for.",
+    "dislikes": "Product attributes the user complains about or avoids.",
+    "typical_use_case": "What the user uses the products for, where, or for whom.",
+    "quality_priority": "The quality dimension the user cares about most: "
+                        "durability, comfort, performance, appearance, or value.",
+}
+CONFIDENCE = ("high", "medium", "low")
+RULES = """Rules:
+- value: a short English phrase of at most 10 words, or null when no review supports the field directly.
+- evidence: one or more items, each with the review_id and a quote copied word for word from that review's title or text.
+- confidence: "high" = clear evidence in 2 or more reviews; "medium" = clear evidence in 1 review; "low" = only implied.
+- If value is null, use confidence "low" and an empty evidence list. Never guess."""
+INTROS = (  # two wordings with the same meaning, for the prompt-stability check (design §4.8)
+    "You build a buyer profile from a shopper's own product reviews.",
+    "Read the product reviews below, all written by one shopper, and describe that shopper's preferences.",
+)
+MAX_TOKENS = 4000
+
+_FIELD_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["value", "confidence", "evidence"],
+    "properties": {
+        "value": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "confidence": {"type": "string", "enum": list(CONFIDENCE)},
+        "evidence": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": ["review_id", "quote"],
+            "properties": {"review_id": {"type": "string"}, "quote": {"type": "string"}}}},
+    },
+}
+SCHEMA = {"type": "object", "additionalProperties": False, "required": list(FIELDS),
+          "properties": {f: _FIELD_SCHEMA for f in FIELDS}}
+
+
+def _shown(purchase: Mapping[str, Any]) -> Dict[str, Any]:
+    """The review as the LLM and the annotator see it (HTML entities decoded)."""
+    return {"review_id": purchase["review_id"], "parent_asin": purchase["parent_asin"],
+            "category": purchase["category"], "rating": purchase["rating"],
+            "timestamp": purchase["timestamp"],
+            "title": html.unescape(purchase["title"]), "text": html.unescape(purchase["text"])}
+
+
+def select_reviews(purchases: List[Mapping[str, Any]], target: Mapping[str, Any],
+                   max_chars: int) -> Tuple[List[Dict[str, Any]], bool]:
+    """All reviews except the target's, newest first, cut to max_chars by dropping whole older reviews.
+
+    Returns (reviews, truncated). The newest review is always kept, even if it alone is longer.
+    """
+    others = [p for p in purchases
+              if p["review_id"] != target["review_id"] and p["parent_asin"] != target["parent_asin"]]
+    others.sort(key=lambda p: (p["timestamp"], p["review_id"]), reverse=True)
+    kept: List[Dict[str, Any]] = []
+    used = 0
+    for p in others:
+        review = _shown(p)
+        size = len(review["title"]) + len(review["text"])
+        if kept and used + size > max_chars:
+            return kept, True
+        kept.append(review)
+        used += size
+    return kept, False
+
+
+def build_prompt(reviews: List[Mapping[str, Any]], titles: Mapping[str, str],
+                 variant: int = 0) -> Tuple[str, str, Dict[str, Any]]:
+    """(system, user, params). `titles` maps parent_asin -> product title from M2 (may be missing)."""
+    definitions = "\n".join(f"- {f}: {FIELD_DEFINITIONS[f]}" for f in FIELDS)
+    system = f"{INTROS[variant]}\n\nFields:\n{definitions}\n\n{RULES}"
+    blocks = [f"[review_id: {r['review_id']}] category: {r['category']} | "
+              f"product: {titles.get(r['parent_asin'], 'unknown')} | rating: {r['rating']:g}/5\n"
+              f"Title: {r['title']}\nText: {r['text']}" for r in reviews]
+    user = "Reviews (newest first):\n\n" + "\n\n".join(blocks)
+    return system, user, {"schema": SCHEMA, "max_tokens": MAX_TOKENS}
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def _quote_found(quote: str, review: Mapping[str, Any]) -> bool:
+    q = _norm(quote)
+    return bool(q) and (q in _norm(review["title"]) or q in _norm(review["text"]))
+
+
+def parse_layer2(text: str, reviews: List[Mapping[str, Any]]) -> Tuple[Dict[str, Any], Dict[str, int]]:
+    """LLM JSON -> (layer2 fields, stats). Raises ValueError on JSON or structure errors."""
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Layer 2 output is not valid JSON: {e}") from e
+    by_id = {r["review_id"]: r for r in reviews}
+    stats = {"quotes_total": 0, "quotes_invalid": 0, "fields_null": 0, "fields_nulled_no_evidence": 0}
+    layer2: Dict[str, Any] = {}
+    for field in FIELDS:
+        raw = data.get(field) if isinstance(data, dict) else None
+        if not isinstance(raw, dict) or raw.get("confidence") not in CONFIDENCE \
+                or not isinstance(raw.get("evidence"), list):
+            raise ValueError(f"Layer 2 field {field!r} is missing or malformed")
+        value: Optional[str] = raw.get("value")
+        value = value.strip() if isinstance(value, str) and value.strip() else None
+        evidence, seen = [], set()
+        for item in raw["evidence"]:
+            stats["quotes_total"] += 1
+            rid, quote = item.get("review_id"), item.get("quote")
+            if not isinstance(quote, str) or rid not in by_id or not _quote_found(quote, by_id[rid]):
+                stats["quotes_invalid"] += 1
+                continue
+            if (rid, _norm(quote)) not in seen:
+                seen.add((rid, _norm(quote)))
+                evidence.append({"review_id": rid, "quote": quote.strip()})
+        if value is not None and not evidence:
+            stats["fields_nulled_no_evidence"] += 1
+            value = None
+        if value is None:
+            stats["fields_null"] += 1
+            layer2[field] = {"value": None, "confidence": "low", "evidence": []}
+        else:
+            layer2[field] = {"value": value, "confidence": raw["confidence"], "evidence": evidence}
+    return layer2, stats
