@@ -57,7 +57,7 @@ docker run --rm -v "$PWD/src:/app/src" sarika python -m pytest src/tests -q
   - อ่าน tar ตัวอย่างที่สร้างใน `tmp_path` ได้
   - มีหลายภาษา → ใช้ `en_*`; ไม่มีภาษาอังกฤษ → ไม่สร้าง field ข้อความ
   - ขนาดและน้ำหนักมีค่าและหน่วยถูกต้อง
-  - `via_child=True` → ไม่มี `color` และ `item_dimensions`
+  - `via_child=True` → เหลือเฉพาะ `material` (ไม่มี `color`, `item_dimensions`, `item_weight`)
 
 ## T05 — `abo.py`: จับคู่
 - **Branch**: `m2/abo-match`

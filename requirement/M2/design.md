@@ -75,7 +75,8 @@ Filter   ไม่มี metadata หรือ field < min_fields → ตัด�
 ### 4.3 ABO (Home_and_Kitchen)
 - จับคู่ `item_id` กับ `parent_asin` ก่อน ถ้าไม่พบใช้ `asin` ที่ผู้ใช้ซื้อจริงใน M1 (มีหลายตัวเลือก → เรียงแล้วเลือกตัวแรก)
 - ดึง `material`, `color`, `item_dimensions`, `item_weight` เฉพาะค่าภาษาอังกฤษ (`en_*`) หรือค่าตัวเลข
-- จับคู่ผ่าน `asin` ลูก → ไม่ดึง `color` และ `item_dimensions` เพราะเป็นของ variant นั้น
+- จับคู่ผ่าน `asin` ลูก → ไม่ดึง `color`, `item_dimensions` และ `item_weight` เพราะอาจต่างกันตาม variant (เพิ่มน้ำหนักตามที่ผู้ใช้ตัดสินใจ 2026-12-14) จึงเหลือเฉพาะ `material`
+- `item_id` ที่ ABO มีหลายรายการ → ใช้ของ amazon.com ก่อน ถ้าไม่มีใช้รายการแรก
 
 ### 4.4 รวม field และกำหนด field_id
 - ลำดับแหล่ง: Amazon → ABO ชื่อซ้ำ → **เก็บค่า Amazon** และนับค่าที่ขัดกันใน report
