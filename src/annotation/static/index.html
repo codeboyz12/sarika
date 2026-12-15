@@ -4,61 +4,71 @@
 <meta charset="utf-8">
 <title>Annotator</title>
 <style>
+  /* Paper reviews and four highlighter pens: colour lives only in the highlights (see app.js COLORS). */
+  :root { --page: #f7f4ee; --card: #fdfbf7; --raised: #efe9df; --line: rgba(31,27,22,.08); --text: #1f1b16;
+          --text-2: #5e554a; --muted: #7b7266; --accent: #1f4e8c; --bad: #b4232a; --ease: cubic-bezier(0.22, 1, 0.36, 1);
+          --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: #1d1d1f; background: #f4f4f2; }
-  header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: #fff;
-           border-bottom: 1px solid #ddd; height: 52px; }
-  #progress { font-weight: 600; white-space: nowrap; }
-  #dots { display: flex; flex-wrap: wrap; gap: 3px; flex: 1; }
-  #dots span { width: 12px; height: 12px; border-radius: 2px; background: #ddd; cursor: pointer; }
-  #dots span.done { background: #5a9e5a; }
-  #dots span.skipped { background: #999; }
-  #dots span.current { outline: 2px solid #1d1d1f; }
-  button { font: inherit; padding: 4px 10px; border: 1px solid #bbb; border-radius: 4px;
-           background: #fff; cursor: pointer; }
-  button.on { background: #1d1d1f; color: #fff; border-color: #1d1d1f; }
+  body { margin: 0; font: 400 14px/20px Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; color: var(--text); background: var(--page); }
+  header { display: flex; align-items: center; gap: 16px; height: 56px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+  #progress { font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; }
+  #dots { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+  #dots span { width: 12px; height: 12px; border-radius: 3px; background: var(--raised); cursor: pointer; }
+  #dots span.done { background: var(--text-2); }
+  #dots span.skipped { background: none; outline: 1px solid var(--muted); outline-offset: -1px; }
+  #dots span.current { box-shadow: 0 0 0 2px var(--page), 0 0 0 4px var(--accent); }
+  button { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; font: inherit; color: var(--text);
+           background: var(--card); border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+           transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+  button:hover { background: var(--raised); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:disabled { opacity: .4; cursor: default; }
+  #next { height: 36px; padding: 0 16px; font-weight: 500; color: #fff; background: var(--accent); border-color: var(--accent); }
+  #next kbd { color: #fff; background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.24); }
   #next.blocked { opacity: .5; }
-  main { display: grid; grid-template-columns: 3fr 2fr; height: calc(100vh - 52px - 28px); }
-  #reviews, #cards { overflow-y: auto; padding: 12px 16px; }
-  #cards { background: #fff; border-left: 1px solid #ddd; }
-  .review { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 10px 14px;
-            margin-bottom: 10px; }
-  .review .meta { font-size: 13px; color: #666; }
-  .review h3 { margin: 4px 0; font-size: 15px; white-space: pre-wrap; }
-  .review .text { white-space: pre-wrap; }
-  mark { border-radius: 2px; padding: 0 1px; }
-  .card { border: 2px solid; border-left-width: 8px; border-radius: 6px; padding: 8px 10px;
-          margin-bottom: 10px; opacity: .75; }
-  .card.active { opacity: 1; box-shadow: 0 1px 6px rgba(0,0,0,.15); }
-  .card .head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .card .head b { flex: 1; }
-  .card .def { font-size: 13px; color: #666; margin: 2px 0 6px; }
-  .card input { width: 100%; padding: 5px 8px; font: inherit; border: 1px solid #bbb; border-radius: 4px; }
-  .card ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
-  .card li button { padding: 0 6px; margin-left: 4px; }
-  footer { height: 28px; padding: 4px 16px; font-size: 13px; background: #fff; border-top: 1px solid #ddd;
-           display: flex; gap: 16px; }
-  #missing { color: #a33; flex: 1; }
-  #msg.error { color: #c00; font-weight: 600; }
-  .finished { text-align: center; margin-top: 30vh; font-size: 20px; }
+  kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 4px;
+        font: 400 12px/1 var(--mono); color: var(--muted); background: var(--page); border: 1px solid var(--line); border-radius: 4px; }
+  main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(400px, 2fr); height: calc(100vh - 88px); }
+  #reviews, #cards { overflow-y: auto; padding: 24px; }
+  #cards { background: var(--card); border-left: 1px solid var(--line); }
+  .review { max-width: 760px; margin: 0 auto 12px; padding: 16px 20px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  .review .meta { display: flex; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .num, .stars { font: 12px/20px var(--mono); color: var(--muted); }
+  .stars b { font-weight: 400; color: var(--text-2); }
+  .review .meta .product { overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
+  .review h3 { margin: 8px 0 4px; font-size: 15px; font-weight: 500; line-height: 22px; white-space: pre-wrap; }
+  .review .text { font-size: 15px; line-height: 24px; white-space: pre-wrap; }
+  mark { color: inherit; border-radius: 2px; padding: 1px 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  .card { margin-bottom: 12px; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  .card.active { border-color: var(--accent); box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  .card .head { display: flex; align-items: center; gap: 8px; }
+  .card .swatch { width: 12px; height: 12px; border-radius: 3px; }
+  .card .name { font-size: 15px; font-weight: 500; }
+  .card .key { flex: 1; font: 12px var(--mono); color: var(--muted); }
+  .card .def { margin: 4px 0 0; font-size: 13px; color: var(--text-2); }
+  .card:not(.active) .def { display: none; }
+  .card .controls { display: flex; gap: 8px; margin: 12px 0 8px; }
+  .seg { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 10px; }
+  .seg button { height: 28px; border: 0; background: none; color: var(--text-2); }
+  .seg button.on, button.on { background: var(--raised); color: var(--text); font-weight: 500; }
+  .card input { width: 100%; height: 36px; padding: 0 12px; font: inherit; color: var(--text); background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  .card .hint { display: none; margin-top: 8px; font-size: 13px; color: var(--accent); }
+  .card.active .hint { display: block; }
+  .card ul { margin: 8px 0 0; padding: 0; list-style: none; }
+  .card li { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; font-size: 13px; color: var(--text-2); }
+  .card li q { flex: 1; color: var(--text); }
+  .card li button { height: 24px; padding: 0 8px; color: var(--muted); }
+  footer { display: flex; align-items: center; gap: 16px; height: 32px; padding: 0 24px; font-size: 13px; border-top: 1px solid var(--line); }
+  #missing { flex: 1; color: var(--bad); }
+  #msg.error { color: var(--bad); font-weight: 500; }
+  #saved { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .finished { margin-top: 30vh; text-align: center; font-size: 18px; color: var(--text-2); }
 </style>
 </head>
 <body>
-<header>
-  <span id="progress">…</span>
-  <div id="dots"></div>
-  <button id="next">ถัดไป →</button>
-</header>
-<main>
-  <section id="reviews"></section>
-  <section id="cards"></section>
-</main>
-<footer>
-  <span id="missing"></span>
-  <span id="msg"></span>
-  <span id="saved"></span>
-</footer>
+<header><span id="progress">…</span><div id="dots"></div><button id="next">ถัดไป <kbd>Ctrl ↵</kbd></button></header>
+<main><section id="reviews"></section><section id="cards"></section></main>
+<footer><span id="missing"></span><span id="msg"></span><span id="saved"></span></footer>
 <script src="app.js"></script>
 </body>
 </html>
