@@ -113,3 +113,15 @@ def test_codebook_mismatch_is_refused(tmp_path):
                                            "ANNOTATION": {"set_id": "s", "codebook_version": "v9"}}}))
     with pytest.raises(ValueError, match="codebook"):
         main(["--config", str(cfg)])
+
+
+def test_new_draw_leaves_out_read_users_and_keeps_the_pilot():
+    seen = [c["user_id"] for c in GOLD[:4]]
+    gold, repeats, reserve = gold_order(PILOT, seed=42, n_gold=40, n_repeat=4, repeat_after=20,
+                                        draw=2, exclude=seen)
+    ids = {c["user_id"] for c in gold} | {c["user_id"] for c in reserve}
+    assert not ids & set(seen) and ids == {c["user_id"] for c in PILOT} - set(seen)
+    assert len(gold) == 40 and len(reserve) == 56 and {c["user_id"] for c in repeats} <= ids
+    assert [c["user_id"] for c in gold] != [c["user_id"] for c in GOLD]
+    # draw 1 with no exclusions is the original sample
+    assert gold_order(PILOT, 42, 40, 4, 20, draw=1)[0] == GOLD
