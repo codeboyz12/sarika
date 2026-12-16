@@ -8,7 +8,7 @@ const CONFIDENCE = ["high", "medium", "low"];
 const QUALITY = ["durability", "comfort", "performance", "appearance", "value"];
 const S = { meta: null, index: null, item: null, fields: {}, status: "in_progress",
             skip: null, seconds: 0, savedSeconds: 0, active: 0, timer: null, expanded: new Set(), lastInput: Date.now(),
-            terms: [], term: null };
+            terms: [], term: null, example: false, notes: {} };
 const LONG = 600;  // review text longer than this starts collapsed
 const IDLE_MS = 2 * 60 * 1000;  // the timer stops after 2 minutes without input
 const $ = (id) => document.getElementById(id);
@@ -117,7 +117,7 @@ function renderReviews() {
 function renderCards() {
   const num = (rid) => S.item.reviews.findIndex((r) => r.review_id === rid) + 1;
   $("cards").innerHTML = S.meta.fields.map((f, k) => {
-    const e = S.fields[f], isNull = e.value === null, off = isNull ? " disabled" : "";
+    const e = S.fields[f], isNull = e.value === null, off = isNull || S.example ? " disabled" : "";
     const conf = CONFIDENCE.map((c) => `<button data-conf="${c}" class="${e.confidence === c ? "on" : ""}"${off}>` +
       `<kbd>${c[0].toUpperCase()}</kbd>${label(c)}</button>`).join("");
     const evs = e.evidence.map((v, j) => `<li><span class="num">#${num(v.review_id)}</span><q>${esc(v.quote)}</q>` +
@@ -130,7 +130,8 @@ function renderCards() {
       `<button data-null="1" class="${isNull ? "on" : ""}"><kbd>N</kbd>ไม่มีหลักฐาน</button></div>` +
       `<input class="value" value="${isNull ? "" : esc(e.value)}"${off} placeholder="${isNull ? "null" :
         f === "quality_priority" ? "เลือก 1 ค่า" : "พิมพ์คีย์เวิร์ดเอง 1–4 คำ คั่นด้วย ;"}"${f === "quality_priority" ? ' list="qp"' : ""}>` +
-      `<div class="hint">ลากเลือกข้อความในรีวิวเพื่อเพิ่มหลักฐาน</div><ul>${evs}</ul></section>`;
+      (S.example ? `<div class="note">${esc(S.notes[f] || "")}</div>` : `<div class="hint">ลากเลือกข้อความในรีวิวเพื่อเพิ่มหลักฐาน</div>`) +
+      `<ul>${evs}</ul></section>`;
   }).join("") + `<datalist id="qp">${QUALITY.map((v) => `<option value="${v}">`).join("")}</datalist>`;
 }
 function renderProgress(textOnly) {
@@ -143,6 +144,8 @@ function renderProgress(textOnly) {
 }
 function showMissing() {
   const m = S.index === null ? [] : missing();
+  $("cards").classList.toggle("example", S.example); $("missing").classList.toggle("info", S.example);
+  if (S.example) return ($("missing").textContent = "หน้าตัวอย่าง (แก้ไม่ได้) · กด ถัดไป เพื่อเริ่มทำ");
   $("missing").textContent = S.index !== null && S.status === "skipped" ? "ข้ามแล้ว — " + S.skip : m.length ? "ยังไม่ครบ — " + m.join(" · ") : "";
   $("next").classList.toggle("blocked", m.length > 0);
 }
@@ -183,7 +186,7 @@ async function open(index) {
   await flush();
   if (index === null || index === undefined) return finished();
   S.item = await api(`/api/item/${index}`);
-  S.index = index;
+  S.index = index; S.example = false;
   const a = S.item.answer || {};
   S.fields = {};
   S.meta.fields.forEach((f) => {
@@ -200,6 +203,16 @@ async function open(index) {
   render();
   $("reviews").scrollTop = 0;
 }
+// Worked example (example.json, a user outside the set): read-only, nothing is saved or timed.
+async function openExample() {
+  await flush();
+  const ex = await api("/api/example");
+  S.item = ex; S.index = null; S.example = true; S.notes = ex.notes;
+  S.meta.fields.forEach((f) => { S.fields[f] = ex.answer.fields[f]; });
+  S.active = 0; S.expanded = new Set(); S.terms = repeatedTerms(ex.reviews); S.term = null;
+  render();
+  $("reviews").scrollTop = 0;
+}
 function finished() {
   S.index = null;
   $("reviews").innerHTML = '<div class="finished">ทำครบทุกคนแล้ว ✓<br>กดช่องด้านบนเพื่อกลับไปแก้</div>';
@@ -208,6 +221,7 @@ function finished() {
   showMissing();
 }
 async function next() {
+  if (S.example) return open(S.meta.next);
   if (S.index === null) return;
   const m = missing();
   if (m.length) return note("ยังไปต่อไม่ได้ — " + m.join(" · "), true);
@@ -268,7 +282,7 @@ function toggleNull(k) {
 $("reviews").addEventListener("mouseup", takeSelection);
 $("cards").addEventListener("click", (ev) => {
   const t = ev.target.closest("button, input") || ev.target, card = t.closest(".card");  // a keycap inside a button counts as the button
-  if (!card) return;
+  if (!card || S.example) return;
   S.active = +card.dataset.k;
   const e = S.fields[S.meta.fields[S.active]];
   if (t.dataset.conf) e.confidence = t.dataset.conf;
@@ -278,7 +292,7 @@ $("cards").addEventListener("click", (ev) => {
   changed(true);
 });
 $("cards").addEventListener("input", (ev) => {
-  if (!ev.target.classList.contains("value")) return;
+  if (!ev.target.classList.contains("value") || S.example) return;
   S.fields[S.meta.fields[+ev.target.closest(".card").dataset.k]].value = ev.target.value;
   changed(false);
 });
@@ -286,7 +300,7 @@ $("dots").addEventListener("click", async (ev) => {
   if (ev.target.dataset.i !== undefined) { await refreshMeta(); await open(+ev.target.dataset.i); }
 });
 $("next").addEventListener("click", next);
-for (const [id, text, handler] of [["prev", "ก่อนหน้า", prev], ["skip", "ข้าม", skip]]) {
+for (const [id, text, handler] of [["example", "ตัวอย่าง", openExample], ["prev", "ก่อนหน้า", prev], ["skip", "ข้าม", skip]]) {
   const b = document.createElement("button");
   b.id = id; b.textContent = text; b.addEventListener("click", handler);
   $("next").before(b);
@@ -343,4 +357,6 @@ window.addEventListener("beforeunload", () => {
   }
 });
 
-refreshMeta().then(() => open(S.meta.next)).catch((err) => note("โหลดไม่สำเร็จ: " + err.message, true));
+// First visit (no answers yet) opens the worked example; it is always one click away under "ตัวอย่าง".
+refreshMeta().then(() => (S.meta.items.some((r) => r.status) ? open(S.meta.next) : openExample().catch(() => open(S.meta.next))))
+  .catch((err) => note("โหลดไม่สำเร็จ: " + err.message, true));
