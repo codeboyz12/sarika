@@ -109,3 +109,19 @@ def test_static_and_path_traversal(server):
     assert status == 200 and b"annotator" in body
     for path in ("/../secret.txt", "/%2e%2e/secret.txt", "/static/../../secret.txt", "/nope.js"):
         assert call(server, path)[0] == 404
+
+
+def test_example_is_404_without_example_json(server):
+    assert call(server, "/api/example")[0] == 404
+
+
+def test_example_returns_reviews_answer_and_notes(tmp_path):
+    manifest = {"set_id": "gold_test", "annotator": "A1", "codebook_version": "v1", "items": [], "reserve": []}
+    example = {"user_id": "E1", **answer("E1"), "notes": {"dislikes": "why null"}}
+    app = App(tmp_path, manifest, {"E1": [review("rE1", "Very light and easy to pack.")]}, {}, example)
+    assert app.check(example, example) is None  # load_app refuses an example whose quotes do not match
+    status, body = app.get_example()
+    assert status == 200 and body["reviews"][0]["product"] == "unknown"
+    assert body["answer"]["fields"]["dislikes"]["value"] == "lightweight"
+    assert body["notes"] == {"dislikes": "why null"}
+    assert app.check(example, answer("E1", quote="heavy")) is not None
