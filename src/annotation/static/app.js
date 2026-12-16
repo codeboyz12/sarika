@@ -9,6 +9,8 @@ const QUALITY = ["durability", "comfort", "performance", "appearance", "value"];
 const S = { meta: null, index: null, item: null, fields: {}, status: "in_progress",
             skip: null, seconds: 0, savedSeconds: 0, active: 0, timer: null, expanded: new Set(), lastInput: Date.now(),
             terms: [], term: null, example: false, notes: {} };
+// Codebook v3 confidence (guidelines §4), shown above the cards on every page and as button tooltips.
+const CONF_RULE = { high: "เรื่องที่แน่นที่สุดมี ≥ 3 รีวิว", medium: "เรื่องที่แน่นที่สุดมี 2 รีวิว", low: "1 รีวิว หรือมีแต่โดยนัย" };
 const LONG = 600;  // review text longer than this starts collapsed
 const IDLE_MS = 2 * 60 * 1000;  // the timer stops after 2 minutes without input
 const $ = (id) => document.getElementById(id);
@@ -116,9 +118,11 @@ function renderReviews() {
 }
 function renderCards() {
   const num = (rid) => S.item.reviews.findIndex((r) => r.review_id === rid) + 1;
-  $("cards").innerHTML = S.meta.fields.map((f, k) => {
+  const legend = `<div class="legend">` + CONFIDENCE.map((c) => `<span><kbd>${c[0].toUpperCase()}</kbd>${CONF_RULE[c]}</span>`).join("") +
+    `<span class="how">นับรีวิวต่างกันต่อเรื่อง (คีย์เวิร์ดใน value) · หลาย quote จากรีวิวเดียว = 1 รีวิว</span></div>`;
+  $("cards").innerHTML = legend + S.meta.fields.map((f, k) => {
     const e = S.fields[f], isNull = e.value === null, off = isNull || S.example ? " disabled" : "";
-    const conf = CONFIDENCE.map((c) => `<button data-conf="${c}" class="${e.confidence === c ? "on" : ""}"${off}>` +
+    const conf = CONFIDENCE.map((c) => `<button data-conf="${c}" class="${e.confidence === c ? "on" : ""}" title="${CONF_RULE[c]}"${off}>` +
       `<kbd>${c[0].toUpperCase()}</kbd>${label(c)}</button>`).join("");
     const evs = e.evidence.map((v, j) => `<li><span class="num">#${num(v.review_id)}</span><q>${esc(v.quote)}</q>` +
       `<button data-del="${j}" aria-label="ลบหลักฐาน">×</button></li>`).join("");
