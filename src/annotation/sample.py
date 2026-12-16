@@ -8,7 +8,7 @@ M3 T11 imports pilot_sample() to run the pilot on the same 100 users.
 import argparse
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from src.common.config import RunConfig, get_git_commit, load_config
 from src.common.io_utils import read_json, write_json
@@ -65,20 +65,24 @@ def pilot_sample(cands: List[Candidate], seed: int, n: int) -> List[Candidate]:
     return _stratified(cands, n, seed, "annotation.pilot")
 
 
-def gold_order(pilot: List[Candidate], seed: int, n_gold: int, n_repeat: int,
-               repeat_after: int) -> Tuple[List[Candidate], List[Candidate], List[Candidate]]:
+def gold_order(pilot: List[Candidate], seed: int, n_gold: int, n_repeat: int, repeat_after: int,
+               draw: int = 1, exclude: Sequence[str] = ()) -> Tuple[List[Candidate], List[Candidate], List[Candidate]]:
     """(gold in annotation order, repeats, reserve).
 
     Repeats are drawn from the first `repeat_after` gold items and put after the last gold item,
     so at least (n_gold - repeat_after) other users come between an item and its repeat.
     Reserve = the other pilot users, in random order, to replace skipped users.
+    A new `draw` gives a new gold sample from the same pilot; `exclude` (users the annotator has
+    already read) are left out of both gold and reserve. Draw 1 reproduces the original sample.
     """
-    gold = _stratified(pilot, n_gold, seed, "annotation.gold")
-    make_rng(seed, "annotation.order").shuffle(gold)
-    repeats = make_rng(seed, "annotation.repeat").sample(gold[:repeat_after], n_repeat)
+    tag = "" if draw == 1 else f".draw{draw}"
+    pool = [c for c in pilot if c["user_id"] not in set(exclude)]
+    gold = _stratified(pool, n_gold, seed, "annotation.gold" + tag)
+    make_rng(seed, "annotation.order" + tag).shuffle(gold)
+    repeats = make_rng(seed, "annotation.repeat" + tag).sample(gold[:repeat_after], n_repeat)
     in_gold = {c["user_id"] for c in gold}
-    reserve = [c for c in pilot if c["user_id"] not in in_gold]
-    make_rng(seed, "annotation.reserve").shuffle(reserve)
+    reserve = [c for c in pool if c["user_id"] not in in_gold]
+    make_rng(seed, "annotation.reserve" + tag).shuffle(reserve)
     return gold, repeats, reserve
 
 
@@ -96,6 +100,7 @@ def build_manifest(ann: Mapping[str, Any], seed: int, max_chars: int, git_commit
     return {"set_id": ann["set_id"], "split": "train", "seed": seed, "max_review_chars": max_chars,
             "codebook_version": CODEBOOK_VERSION, "annotator": ann["annotator"],
             "m1_version": ann["m1_version"], "m2_version": ann["m2_version"], "git_commit": git_commit,
+            "draw": ann.get("draw", 1), "excluded_users": list(ann.get("exclude_users", [])),
             "items": items, "reserve": [_item(c, -1, None) for c in reserve]}
 
 
@@ -108,8 +113,8 @@ def make_manifest(config: RunConfig) -> Dict[str, Any]:
     prices = price_index(read_json(out / "m2" / f"v{ann['m2_version']}" / "fact_sheet_index.json"))
     cands = add_strata(candidates(users, prices, m3["max_review_chars"]))
     pilot = pilot_sample(cands, config.seed, ann["n_pilot"])
-    gold, repeats, reserve = gold_order(pilot, config.seed, ann["n_gold"], ann["n_repeat"],
-                                        ann["repeat_after"])
+    gold, repeats, reserve = gold_order(pilot, config.seed, ann["n_gold"], ann["n_repeat"], ann["repeat_after"],
+                                        ann.get("draw", 1), ann.get("exclude_users", []))
     return build_manifest(ann, config.seed, m3["max_review_chars"], get_git_commit(),
                           gold, repeats, reserve)
 
