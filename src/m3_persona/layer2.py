@@ -23,7 +23,7 @@ RULES = """Rules:
 - value: short English keywords (1-4 words, lowercase, your own words, not copied sentences) separated by "; ", one per distinct topic (products may differ), e.g. "battery life; soft fabric; easy setup". Merge words that mean the same topic. For quality_priority use exactly one of: durability, comfort, performance, appearance, value. Use null when no review supports the field directly.
 - Direct evidence means the user says it: what they like, dislike, use the product for, or who it is for. A star rating, the product type or a plain description is not evidence. dislikes excludes shipping and seller problems.
 - preferred_features and dislikes are specific attributes (e.g. "long cable"), not general words like "quality" or "durability". quality_priority is the dimension supported by the most reviews; on a tie, the one in the most recent review.
-- evidence: one or more items, each with the review_id and a quote copied word for word from that review's title or text.
+- evidence: for every topic in value, one item from each review that supports it (one quote per review is enough), each with the review_id and a quote copied word for word from that review's title or text.
 - confidence: count the distinct reviews that support each topic and rate the best-supported topic: "high" = 3 or more reviews; "medium" = 2 reviews; "low" = 1 review or only implied. Count reviews, not quotes.
 - If value is null, use confidence "low" and an empty evidence list. Never guess."""
 INTROS = (  # two wordings with the same meaning, for the prompt-stability check (design §4.8)
