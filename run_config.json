@@ -41,14 +41,14 @@
       "walk_away_ranges": {"high": [1.00, 1.10], "medium": [1.10, 1.25], "low": [1.25, 1.50]}
     },
     "ANNOTATION": {
-      "set_id": "gold_v2",
+      "set_id": "gold_v3",
       "n_pilot": 100,
       "n_gold": 40,
       "n_repeat": 4,
       "repeat_after": 20,
       "annotator": "A1",
       "port": 8765,
-      "codebook_version": "v2",
+      "codebook_version": "v3",
       "m1_version": 2,
       "m2_version": 1
     }
