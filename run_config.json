@@ -41,11 +41,14 @@
       "walk_away_ranges": {"high": [1.00, 1.10], "medium": [1.10, 1.25], "low": [1.25, 1.50]}
     },
     "ANNOTATION": {
-      "set_id": "gold_v3",
+      "set_id": "gold_v3_d2",
       "n_pilot": 100,
       "n_gold": 40,
       "n_repeat": 4,
       "repeat_after": 20,
+      "draw": 2,
+      "exclude_users": ["AG6VTTKJPG2PUFFHGST7ZKJF2VMA", "AF5SEE3FJMQ6RIBV5HV6Z5RLUVWA",
+                        "AFCTLGPNXYQHUNT35XTMTDGHBZIQ", "AGDTMYSQWJUJFWEYA5NQKSP3ECUQ"],
       "annotator": "A1",
       "port": 8765,
       "codebook_version": "v3",
