@@ -27,8 +27,10 @@ class App:
     """Request logic, separate from HTTP. `reviews` maps user_id -> reviews shown (layer2._shown)."""
 
     def __init__(self, set_dir: Path, manifest: Mapping[str, Any],
-                 reviews: Mapping[str, List[Dict[str, Any]]], titles: Mapping[str, str]):
+                 reviews: Mapping[str, List[Dict[str, Any]]], titles: Mapping[str, str],
+                 example: Optional[Mapping[str, Any]] = None):
         self.set_dir, self.manifest, self.reviews, self.titles = Path(set_dir), manifest, reviews, titles
+        self.example = example  # a worked answer for a user outside the set (example.json), read-only
 
     def _state(self):
         # Reserve users depend only on which manifest items were skipped.
@@ -49,12 +51,20 @@ class App:
         found = next((i for i in items if i["index"] == index), None)
         return found, items, answers
 
+    def _shown(self, user_id: str) -> List[Dict[str, Any]]:
+        return [{**r, "product": self.titles.get(r["parent_asin"], "unknown")} for r in self.reviews[user_id]]
+
+    def get_example(self) -> Reply:
+        if self.example is None:
+            return 404, {"error": "no example"}
+        return 200, {"reviews": self._shown(self.example["user_id"]),
+                     "answer": {"fields": self.example["fields"]}, "notes": self.example.get("notes", {})}
+
     def get_item(self, index: int) -> Reply:
         item, items, answers = self._find(index)
         if item is None:
             return 404, {"error": "no such item"}
-        shown = [{**r, "product": self.titles.get(r["parent_asin"], "unknown")}
-                 for r in self.reviews[item["user_id"]]]
+        shown = self._shown(item["user_id"])
         saved = answers.get(index)
         answer = {k: saved.get(k) for k in ("status", "skip_reason", "seconds_spent", "fields",
                                             "saved_at")} if saved else None
@@ -118,6 +128,8 @@ def make_handler(app: App, static_dir: Path):
             path = self.path.split("?")[0]
             if path == "/api/manifest":
                 return self._send(*app.get_manifest())
+            if path == "/api/example":
+                return self._send(*app.get_example())
             if path.startswith("/api/item/"):
                 i = self._index()
                 return self._send(*(app.get_item(i) if i is not None else (404, {"error": "bad index"})))
@@ -151,6 +163,11 @@ def load_app(config_path: Path) -> App:
     set_dir = out / "annotation" / ann["set_id"]
     manifest = read_json(set_dir / "manifest.json")
     wanted = {i["user_id"]: i for i in manifest["items"] + manifest["reserve"]}
+    example = read_json(set_dir / "example.json") if (set_dir / "example.json").exists() else None
+    if example is not None:
+        if example["user_id"] in wanted:
+            raise ValueError("example.json must use a user outside the set, or it gives away a gold answer")
+        wanted[example["user_id"]] = example
     reviews: Dict[str, List[Dict[str, Any]]] = {}
     for user in read_json(out / "m1" / f"v{manifest['m1_version']}" / "users_train.json"):
         item = wanted.get(user["user_id"])
@@ -168,7 +185,10 @@ def load_app(config_path: Path) -> App:
     for asin in {r["parent_asin"] for rs in reviews.values() for r in rs}:
         if (sheets / f"{asin}.json").exists():
             titles[asin] = read_json(sheets / f"{asin}.json")["title"]
-    return App(set_dir, manifest, reviews, titles)
+    app = App(set_dir, manifest, reviews, titles, example)
+    if example is not None and (problem := app.check(example, example)):
+        raise ValueError(f"example.json: {problem}")
+    return app
 
 
 def main(argv: Optional[List[str]] = None) -> int:
