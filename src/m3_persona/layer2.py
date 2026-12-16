@@ -9,7 +9,7 @@ import json
 import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-CODEBOOK_VERSION = "v2"  # v2: value is a keyword list (issue #60)
+CODEBOOK_VERSION = "v3"  # v2: value is a keyword list (#60); v3: confidence per topic H>=3/M=2/L=1 (#66)
 FIELDS = ("preferred_features", "dislikes", "typical_use_case", "quality_priority")
 FIELD_DEFINITIONS = {
     "preferred_features": "Product attributes the user praises or looks for.",
@@ -20,9 +20,11 @@ FIELD_DEFINITIONS = {
 }
 CONFIDENCE = ("high", "medium", "low")
 RULES = """Rules:
-- value: short English keywords separated by "; ", one per distinct preference (products may differ), e.g. "battery life; soft fabric; easy setup". For quality_priority use exactly one of: durability, comfort, performance, appearance, value. Use null when no review supports the field directly.
+- value: short English keywords (1-4 words, lowercase, your own words, not copied sentences) separated by "; ", one per distinct topic (products may differ), e.g. "battery life; soft fabric; easy setup". Merge words that mean the same topic. For quality_priority use exactly one of: durability, comfort, performance, appearance, value. Use null when no review supports the field directly.
+- Direct evidence means the user says it: what they like, dislike, use the product for, or who it is for. A star rating, the product type or a plain description is not evidence. dislikes excludes shipping and seller problems.
+- preferred_features and dislikes are specific attributes (e.g. "long cable"), not general words like "quality" or "durability". quality_priority is the dimension supported by the most reviews; on a tie, the one in the most recent review.
 - evidence: one or more items, each with the review_id and a quote copied word for word from that review's title or text.
-- confidence: "high" = clear evidence in 2 or more reviews; "medium" = clear evidence in 1 review; "low" = only implied. Count reviews, not quotes. When value lists several preferences, rate the best-supported one.
+- confidence: count the distinct reviews that support each topic and rate the best-supported topic: "high" = 3 or more reviews; "medium" = 2 reviews; "low" = 1 review or only implied. Count reviews, not quotes.
 - If value is null, use confidence "low" and an empty evidence list. Never guess."""
 INTROS = (  # two wordings with the same meaning, for the prompt-stability check (design §4.8)
     "You build a buyer profile from a shopper's own product reviews.",
